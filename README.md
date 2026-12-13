@@ -1,6 +1,6 @@
 # 草地网球 · Centre Court
 
-[**在线打球**](https://nutllwhy.github.io/centre-court/) · [下载单文件 HTML](https://github.com/nutllwhy/centre-court/raw/refs/heads/main/docs/index.html) · [查看源码](src/)
+[**在线打球**](https://nutllwhy.github.io/centre-court/) · [下载单文件 HTML](https://github.com/nutllwhy/centre-court/releases/download/v1.0.0/Centre-Court.html) · [查看源码](src/)
 
 在黄昏的草地中央球场，与 AI 打一场先赢三局的单打比赛。用鼠标把对手调到底线一角，再用右键放一记网前小球。
 
