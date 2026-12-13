@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#092e23">
 <meta name="description" content="CENTRE COURT · 黄昏草地网球，离线单人 3D 对打">
 <title>Centre Court · 草地网球</title>
@@ -152,6 +152,84 @@ dt{font-weight:600;color:var(--lime)}dd{margin:0;color:#eef1ee;line-height:1.55}
 @media(max-height:655px){.dialog{width:min(615px,96vw);padding:14px 22px}.dialog header{float:right;margin-right:38px;font-size:12px}.dialog #close{top:10px;right:14px}.dialog h2{font-size:20px;margin:0 0 8px}.dialog dl>div{padding:5px 0}.dialog p{line-height:1.5}.dialog footer{margin-top:10px}.dialog footer button{font-size:14px;padding:9px 10px}#numbers div{padding:8px 0}#levels button{padding:5px 15px}}
 @media(max-width:535px){.dialog{padding:17px 19px}.dialog dl{font-size:13px}.dialog dl>div{grid-template-columns:86px 1fr}.dialog #options{gap:9px}.dialog footer button{padding:10px 9px}}
 @media(prefers-reduced-motion:reduce){#banner{animation:none}button{transition:none}}
+
+html:not(.touch) #touch,html:not(.touch) #settings,html:not(.touch) #touchGuide,html.touch #keyGuide{display:none}
+#modeChoice{display:flex;gap:6px;align-items:center;margin-bottom:12px;font-size:13px}
+#modeChoice span{margin-right:auto;color:#cddfd7}
+#modeChoice button{padding:7px 12px;min-height:36px;background:#071d1866;color:#f8ffee;border-radius:9px}
+#modeChoice button[aria-pressed="true"]{background:#dfff75;color:#123826;font-weight:600}
+@media(max-width:375px){#modeChoice button{padding:6px 9px}}
+</style>
+<style id="touchCSS" media="not all">
+:root{--safe:max(14px,env(safe-area-inset-bottom));--pad:max(12px,env(safe-area-inset-left));--top:max(12px,env(safe-area-inset-top));--edge:max(16px,env(safe-area-inset-right));--deck:clamp(112px,17vh,145px)}
+body,button,canvas{-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#view{cursor:default!important}
+#prompt,#instructions,#power{display:none!important}
+.overlay{background:linear-gradient(to bottom,#001b1655,transparent 22%,transparent 71%,#031e1a80 81%,#041d18ed 100%)}
+.board,.stats,.tools{top:var(--top)}
+.board{scale:.73;transform-origin:0 0}
+.tools{right:var(--edge);bottom:auto;scale:1;gap:0}
+.tools #sound,.tools #help{display:none}
+.stats{right:calc(var(--edge) + 49px);scale:.73;transform-origin:100% 0}
+.stat{min-width:72px;padding:0 12px}
+.stat+.stat{min-width:64px}
+.stat svg{display:none}
+#readout{top:calc(var(--top) + 54px);right:var(--edge)}
+#situation{top:calc(var(--top) + 90px)}
+#banner{top:max(20%,calc(var(--top) + 92px));padding:10px 13px;white-space:nowrap}
+#watch{bottom:calc(var(--safe) + var(--deck) + 7px);right:var(--edge);height:40px;border-radius:22px}
+#watch kbd,#exitFilm kbd{display:none}
+#filmPanel{bottom:var(--safe)}
+#touch{position:absolute;bottom:var(--safe);left:var(--pad);right:var(--edge);height:var(--deck);margin:auto;max-width:570px}
+#touch button{touch-action:none}
+#stick{width:86px;height:86px;position:absolute;bottom:19px;left:10px;border-radius:50%;background:#082a2277;border:1.3px solid #eaffed88;box-shadow:inset 0 1px 9px #081d1977;display:grid;place-items:center}
+#stick svg{width:100%;height:100%;opacity:.8;color:white;stroke-width:1.8px}
+#stick b{position:absolute;width:40px;height:40px;transform:translate(var(--x,0),var(--y,0));border-radius:50%;background:linear-gradient(#efffe4dd,#d2e7ce99);border:1px solid #fbffef88;box-shadow:0 4px 12px #05261788}
+#mode{position:absolute;bottom:0;left:0;width:106px;font-size:12px;color:#f0fce9;text-align:center;font-weight:500;letter-spacing:.05em}
+#mode:before{content:'';display:inline-block;width:6px;height:6px;vertical-align:2px;border-radius:50%;margin-right:5px;background:var(--lime)}
+#moves{position:absolute;bottom:8px;right:0;width:min(61vw,260px);height:84px;display:flex;align-items:center;gap:12px;justify-content:flex-end}
+#moves button{border-radius:100px;display:flex;align-items:center;justify-content:center;gap:7px;font-size:18px;font-weight:650;box-shadow:0 4px 14px #081b114d,inset 0 0 0 1px #efffda44}
+#drive{width:62%;height:78px;background:#e0ff55;color:#152e1a;transition:background .08s}
+#drive.wide{width:90%;margin-right:1%}
+#drive svg{width:28px;height:28px;stroke-width:1.55px}
+#chop{width:32%;height:67px;color:#ecffea;background:linear-gradient(#22463bd9,#0b2f27d9);font-size:15px!important;flex-direction:column;gap:2px!important;border:1px solid #ddffd89c}
+#chop svg{width:24px;height:17px;stroke-width:1.65}
+#drive.muted{background:#bfd792bd;color:#193022}
+#chop.on{background:#c1eec7;color:#12392c}
+#guideLine{font-size:14px;display:flex;align-items:center;justify-content:center;gap:9px;position:absolute;top:0;left:0;right:0;color:#fff;font-weight:550;text-shadow:0 1px 5px #001712;white-space:nowrap}
+#msg{letter-spacing:.03em}
+#timing{width:134px}
+#boost{position:relative;border-radius:8px;overflow:hidden;height:7px;width:83px;background:#fff5}
+#boost:after{position:absolute;content:'';width:2px;height:100%;left:68%;top:0;background:#fff}
+#charge2{height:100%;background:linear-gradient(90deg,var(--lime) 60%,#ffc151 77%,#ff8b68) top left /83px auto}
+#percent2{font:600 13px Arial}
+#touch.green #drive:not(.muted),#touch.green #chop.on{background:#bdff5c;box-shadow:0 0 0 4px #f4ffcf,0 0 32px #c5ff47ba}
+#touch.green #msg{color:var(--lime);font-weight:750;font-size:17px}
+#settings{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px}
+#settings label{display:flex;align-items:center;gap:6px}
+#settings input{accent-color:var(--lime);width:18px;height:18px}
+#settings button{padding:8px 13px;border-radius:9px;background:#fff1;color:white}
+.dialog dl>div{grid-template-columns:72px 1fr}
+@media(max-width:350px){.board{scale:.60}.stats{scale:.62}#drive svg{display:none}#mode{width:84px}#stick{left:0}#guideLine{font-size:12px}}
+@media(max-height:735px){
+ #moves{height:62px}#drive{height:60px}#chop{height:57px}#stick{width:70px;height:70px;left:16px}#stick b{width:32px;height:32px}
+}
+@media(min-aspect-ratio:11/10){
+ .overlay{background:linear-gradient(#031b1433,transparent 30%,transparent 69%,#031b154d 84%,#031b15a6)}
+ #touch{max-width:1050px;height:98px}#moves{width:211px}
+ #guideLine{left:24%;right:24%;top:auto;bottom:4px;font-size:13px;flex-wrap:wrap;gap:5px}
+ #banner{top:13%}#watch{bottom:105px}#boost{width:66px}#msg{letter-spacing:0}#timing{width:104px}
+ .board{scale:.65}.stats{scale:.7}
+}
+
+@media(max-width:376px){.board{scale:.64}.stats{scale:.66}}
+@media(max-width:340px){.board{scale:.575}.stats{scale:.60}.tools{right:9px}.stats{right:55px}}
+#touch #drive.loading{background:#e6efcd;color:#1c3928}
+#touch #drive.primed{background:#e4edd4;color:#152e1a}
+#touch.green #moves #chop.on{background:#c5ff57;color:#112c24}
+#touch #drive,#touch #chop{transition:background-color .06s}
+#touch button>*{pointer-events:none}
+@media(max-height:500px){#guideLine{text-shadow:0 2px 4px #081911,0 1px 6px #081911}}
 </style>
 </head>
 <body>
@@ -165,7 +243,7 @@ dt{font-weight:600;color:var(--lime)}dd{margin:0;color:#eef1ee;line-height:1.55}
 <symbol id="soundOn" viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Zm4 4a5.4 5.4 0 0 1 0 8m3-11a9.5 9.5 0 0 1 0 14"/></symbol>
 <symbol id="soundOff" viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Zm5 5 6 6m0-6-6 6"/></symbol>
 </defs></svg>
-<canvas style="cursor:crosshair" id="view" aria-label="草地网球，按空格开球"></canvas>
+<canvas style="cursor:crosshair" id="view" aria-label="草地网球"></canvas>
 <div id="wait"><strong>CENTRE COURT</strong><small id="loading">正在准备草地球场…</small></div>
 <div class="overlay">
   <div class="board">
@@ -181,7 +259,7 @@ dt{font-weight:600;color:var(--lime)}dd{margin:0;color:#eef1ee;line-height:1.55}
     <div><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>移动<svg class="gap"><use href="#mouse"/></svg>瞄准</div>
     <div class="extra"><svg><use href="#left"/></svg>蓄力抽击<svg class="gap"><use href="#right"/></svg>切削放短</div>
   </div>
-  <div id="prompt"><kbd>空格</kbd><b id="how">抛球</b><small id="detail">最高点再按一次击球</small><div id="timing" hidden><i id="cursor"></i></div></div>
+  <div id="prompt"><kbd>空格</kbd><b id="how">抛球</b><small id="detail">最高点再按一次击球</small></div>
   <div id="power" hidden><span id="action">蓄力</span><div id="bar"><i id="fill"></i></div><b id="percent"></b></div>
   <div id="banner" role="status" hidden></div>
   <div id="situation" hidden></div>
@@ -191,7 +269,14 @@ dt{font-weight:600;color:var(--lime)}dd{margin:0;color:#eef1ee;line-height:1.55}
     <div id="filmTop"><svg><use href="#crest"/></svg><strong>REPLAY</strong><span id="filmTitle"></span></div>
     <div id="filmPanel"><span id="filmLead"></span><div id="filmProgress"><i></i><b></b></div><span id="filmSpeed"></span><button id="exitFilm">返回球场 <kbd>空格</kbd></button></div>
   </div>
-  <div class="tools">
+  <div id="touch">
+<div id="guideLine"><span id="msg"></span><div id="timing" hidden><i id="cursor"></i></div><div id="boost" hidden><div id="charge2"></div></div><span id="percent2"></span></div>
+<button id="stick" aria-label="拖动接管跑位"><svg viewBox="0 0 84 84"><path d="M38 11l4-4 4 4M38 73l4 4 4-4M11 38l-4 4 4 4M73 38l4 4-4 4"/></svg><b></b></button>
+<span id="mode"></span>
+<div id="moves">
+<button id="chop" hidden><svg viewBox="0 0 24 18"><path d="M2 2q4 10 15 11m-3-4 4 4-4 3"/><circle cx="19" cy="4" r="2.6"/></svg><span id="chopText">切削</span></button>
+<button id="drive"><svg><use href="#ball"/></svg><span id="hName">抛球</span></button>
+</div></div><div class="tools">
     <button id="help" title="操作说明 (H)" aria-label="操作说明"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3.2 3.2 0 1 1 5.3 2.4c-1.6 1.2-2.3 1.3-2.3 3m0 3h.01"/></svg></button>
     <button id="sound" title="关闭声音 (M)" aria-label="声音"><svg><use href="#soundOn" id="soundIcon"/></svg></button>
     <button id="pause" title="暂停 (Esc)" aria-label="暂停"><svg viewBox="0 0 24 24" fill="currentColor"><path stroke-width="3.5" d="M8 5v14m8-14v14"/></svg></button>
@@ -203,7 +288,7 @@ dt{font-weight:600;color:var(--lime)}dd{margin:0;color:#eef1ee;line-height:1.55}
     <button id="close" aria-label="关闭">×</button>
     <h2 id="heading">比赛暂停</h2>
     <section id="guide">
-      <dl>
+      <div id="modeChoice" role="group" aria-label="操作方式"><span>操作方式</span><button data-mode="auto">自动</button><button data-mode="touch">触屏</button><button data-mode="keyboard">键鼠</button></div><dl id="keyGuide">
         <div><dt>空格 × 2</dt><dd>先抛球，接近最高点再按一次。亮绿为 Perfect，浅色为 Good，错过则为 Miss。接发时按一次开始。</dd></div>
         <div><dt>A / D · W / S</dt><dd>左右移动、上网和后退。发球前可以沿底线移动。</dd></div>
         <div><dt>移动鼠标</dt><dd>黄绿圈瞄准落点，白圈预告来球落点。拉开角度，打向对手的空档。</dd></div>
@@ -211,7 +296,12 @@ dt{font-weight:600;color:var(--lime)}dd{margin:0;color:#eef1ee;line-height:1.55}
         <div><dt>右键</dt><dd>来球靠近时切削放短。接发球需等球落地，其他回合可直接上网截击。</dd></div>
         <div><dt>R · 回放</dt><dd>一分结束后回看最后一拍。空格或 Esc 返回球场。</dd></div>
         <div><dt>Esc · H · M</dt><dd>暂停或继续、查看帮助、开关声音。</dd></div>
-      </dl>
+      </dl><dl id="touchGuide">
+ <div><dt>发球</dt><dd>轻点抛球，在最高点再点同一个按钮。第一次按住时可滑动选落点。</dd></div>
+ <div><dt>抽击</dt><dd>对手回球后按住，左右滑选方向，上滑打深、下滑打浅。脚下亮绿时松开，或直接轻点回中路。</dd></div>
+ <div><dt>切削</dt><dd>亮绿时轻点放短，或按住左右滑，瞄准后松手。</dd></div>
+ <div><dt>跑位</dt><dd>左下角拖动可随时接管，松手后恢复辅助。关闭自动跑位后，完全由你控制脚步。</dd></div>
+ </dl><div id="settings"><label><input id="assist" type="checkbox" checked>自动跑位</label><button id="music">声音 · 开</button></div>
       <p>一发失误可二发，每局换发。40 平后需连赢两分，AD 为占先。先赢 3 局获胜。</p>
       <div id="options">
         <div id="levels" role="group" aria-label="对手难度">

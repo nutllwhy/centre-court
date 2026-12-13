@@ -430,7 +430,8 @@ export class Match {
     if(this.phase==='play'||this.server===-1||this.phase==='ready'){
       const key=k=>this.keys.has(k)?1:0
       const setting=this.phase==='ready'&&this.server===1
-      move(p,key('KeyD')-key('KeyA'),key('KeyS')-key('KeyW'),setting?3.3:7.42,dt,1,setting?12.23:.57,setting?13.6:16.2)
+      const controls=this.touchMove?.()||[key('KeyD')-key('KeyA'),key('KeyS')-key('KeyW')]
+      move(p,controls[0],controls[1],setting?3.3:7.42,dt,1,setting?12.23:.57,setting?13.6:16.2)
       if(setting){
         const sx=p.x
         p.x=this.diagonal*clamp(this.diagonal*p.x,.30,3.83)

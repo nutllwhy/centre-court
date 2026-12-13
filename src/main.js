@@ -1,3 +1,5 @@
+import {bindInput} from './input.js'
+import {controls} from './touch.js'
 import {makeReplay} from './replay.js'
 import * as T from 'three'
 import {Match,STEP,clamp,mix} from './game.js'
@@ -204,10 +206,12 @@ function drawActors(g,frameDt,film=false){
   aim.visible=(g.phase==='play'||g.serving)&&!(g.serving&&g.server===-1)
   if(g.phase==='play'&&g.last===1&&g.first&&g.age<.77&&g.me.action==='slice'){
     aim.position.set(g.first.x,.026,g.first.z)
+  }else if(g.slicePreview){
+    aim.position.set(g.aimX*.954,.026,clamp(g.aimZ*.298,-3.46,-2.10))
   }else if(g.buffer?.type==='slice'){
     aim.position.set(g.buffer.x*.954,.026,clamp(g.buffer.z*.298,-3.46,-2.10))
   }else aim.position.set(g.buffer?.x??g.aimX,.026,g.buffer?.z??g.aimZ)
-  aim.scale.setScalar(1+.05*Math.sin(g.time*3.4));aim.scale.z*=1.48
+  aim.scale.setScalar((isTouch?(w<h?1.26:1.11):1)+.05*Math.sin(g.time*3.4));aim.scale.z*=1.48
   landing.visible=g.phase==='play'&&g.last===-1&&g.first&&g.bounces===0
   if(landing.visible)landing.position.set(g.first.x,.019,g.first.z)
   const since=g.time-impactTime
@@ -331,13 +335,31 @@ function event(name,data){
   if(name==='finished')panel('result')
 }
 game=new Match(sound,event,players)
+let isTouch
+const mobile=controls(game,sound,()=>isTouch&&!modal&&!replay.active)
+bindInput(view, useTouch=>{
+  if(isTouch===useTouch)return
+  mobile.clear()
+  game.keys.clear()
+  game.slicePreview=false
+  isTouch=useTouch
+  document.documentElement.classList.toggle('touch',isTouch)
+  $('touchCSS').media=isTouch?'all':'not all'
+  const host=isTouch?$('guideLine'):$('prompt')
+  host.insertBefore($('timing'),isTouch?$('boost'):null)
+  view.setAttribute('aria-label',isTouch?'草地网球，轻点抛球':'草地网球，按空格开球')
+  game.touchMove=isTouch?mobile.movement:null
+  if(isTouch)mobile.update()
+  if(modal)hud()
+})
+$('music').onclick=audioToggle
 points()
 function hud(){
   const g=game,ready=g.phase==='ready',toss=g.phase==='toss'
   if(g.time>=bannerEnd)$('banner').hidden=true
-  $('prompt').hidden=!ready&&!(toss&&g.server===1)
-  $('timing').hidden=!toss
-  if(ready||toss){
+  $('prompt').hidden=isTouch||(!ready&&!(toss&&g.server===1))
+  $('timing').hidden=!toss||g.server!==1
+  if(!isTouch&&(ready||toss)){
     const status=g.phase+g.server+g.faults
     if(stage!==status){
       stage=status
@@ -345,11 +367,11 @@ function hud(){
       $('detail').textContent=g.server===1?'最高点再按一次击球':'对手发球，落地后回击'
       $('detail').hidden=toss
     }
-    if(toss)$('cursor').style.left=clamp((g.serveAt?g.servePressed:g.tossTime)/.84*100,0,100)+'%'
   }else stage=''
+  if(toss&&g.server===1)$('cursor').style.left=clamp((g.serveAt?g.servePressed:g.tossTime)/.84*100,0,100)+'%'
   const tip=$('power'),windowOpen=!!g.reachable
   const hint=g.phase==='play'&&g.time>=g.lockUntil&&g.last===-1&&!g.buffer&&!g.charging&&g.me.pose&&g.me.pose.tracking<=1.66&&g.me.pose.eta>=.062&&g.me.pose.eta<.49&&g.total[0]+g.total[1]<3
-  tip.hidden=!g.charging&&!g.buffer&&!hint
+  tip.hidden=isTouch||(!g.charging&&!g.buffer&&!hint)
   if(!tip.hidden){
     const p=g.me,visual=footScreen.set(p.x,.01,p.z+.32).project(cam)
     const px=clamp((visual.x+1)*w*.5,81,w-81)
@@ -379,7 +401,7 @@ function showFeedback(label,quality){
 }
 function startFilm(byGame=false){
   if(modal||!replay.start(game))return
-  pendingFilm=false;auto=byGame;playedThisPoint=true
+  mobile.clear();pendingFilm=false;auto=byGame;playedThisPoint=true
   game.keys.clear();game.held=false
   const c=replay.clip
   overlay.classList.add('replaying')
@@ -416,6 +438,7 @@ $('watch').onclick=()=>startFilm()
 $('exitFilm').onclick=endFilm
 
 function panel(which){
+  mobile.clear()
   if(replay.active)endFilm()
   const show=!!which,done=which==='result'
   game.keys.clear();game.held=false;game.me.charge=0
@@ -450,6 +473,7 @@ function audioToggle(){
   sound.setEnabled(!muted)
   $('soundIcon').setAttribute('href',muted?'#soundOff':'#soundOn')
   $('sound').title=muted?'打开声音 (M)':'关闭声音 (M)'
+  $('music').textContent=muted?'声音 · 关':'声音 · 开'
   $('sound').blur()
 }
 $('bestPoint').onclick=()=>{
@@ -489,7 +513,7 @@ window.addEventListener('keydown',e=>{
   if(modal){
     if(k==='Space'){
       const active=document.activeElement
-      if(active?.closest('#options')||active===$('bestPoint')||active===$('restart'))active.click()
+      if(active?.closest('#options,#modeChoice,#settings')||active===$('bestPoint')||active===$('restart'))active.click()
       else resume()
     }
     return
@@ -507,7 +531,7 @@ window.addEventListener('blur',()=>{
 })
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!modal&&game.phase!=='ready'&&game.phase!=='finished')panel('pause')})
 view.addEventListener('pointermove',e=>{
-  if(modal||replay.active)return
+  if(isTouch||modal||replay.active)return
   v.set(e.clientX/w*2-1,1-e.clientY/h*2,.5).unproject(cam).sub(cam.position).normalize()
   const d=v.y<-.001?-cam.position.y/v.y:80
   let x=cam.position.x+d*v.x,z=cam.position.z+d*v.z
@@ -516,7 +540,7 @@ view.addEventListener('pointermove',e=>{
 })
 view.addEventListener('contextmenu',e=>e.preventDefault())
 view.addEventListener('pointerdown',e=>{
-  if(modal||replay.active)return
+  if(isTouch||modal||replay.active)return
   sound.unlock()
   if(e.button===0){
     game.down()
@@ -527,14 +551,14 @@ view.addEventListener('pointerdown',e=>{
 // Pointer events only emit 'pointerdown' for the first button. Accept a
 // right click during a held drive too, then discard the pending left up.
 view.addEventListener('mousedown',e=>{
-  if(e.button===2&&game.held&&!modal&&!replay.active)game.release('slice')
+  if(!isTouch&&e.button===2&&game.held&&!modal&&!replay.active)game.release('slice')
 })
 function releaseDrive(e){
-  if(!modal&&!replay.active&&e.button===0&&game.held)game.release('drive')
+  if(!isTouch&&!modal&&!replay.active&&e.button===0&&game.held)game.release('drive')
 }
 window.addEventListener('pointerup',releaseDrive)
 window.addEventListener('mouseup',releaseDrive)
-view.addEventListener('pointercancel',()=>{game.held=false;game.me.charge=0})
+view.addEventListener('pointercancel',()=>{if(!isTouch){game.held=false;game.me.charge=0}})
 const frame=now=>{
   const dt=lastFrame?clamp((now-lastFrame)/1000,0,.065):0
   if(!modal){
@@ -551,6 +575,7 @@ const frame=now=>{
       replay.record(g)
     }
     if(showContact)acc%=STEP
+    if(isTouch)mobile.update()
     camera(g,dt);drawActors(g,dt);effects(g,dt);hud()
     showContact=false
     renderer.render(scene,cam)
@@ -568,4 +593,4 @@ if(location.hash==='#test')window.__court={game,cam,renderer,scene,players,repla
 frame(performance.now())
 $('wait').hidden=true
 }
-try{init()}catch(err){console.error(err);$('loading').textContent='未能初始化球场，请使用支持 WebGL 2 的桌面浏览器并启用硬件加速。'}
+try{init()}catch(err){console.error(err);$('loading').textContent='未能初始化球场，请使用支持 WebGL 2 的浏览器并启用硬件加速。'}
