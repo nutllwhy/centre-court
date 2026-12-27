@@ -17,7 +17,7 @@ function goal(g){
 }
 export function controls(game,sound,enabled){
  const pad=by('stick'),hit=by('drive'),cut=by('chop'),msg=by('msg'),name=by('hName')
- let move,stroke,auto=true,lastPath,spot,manualUntil=0,aimFirst=false
+ let move,stroke,lastPath,spot,manualUntil=0,aimFirst=false
  function clear(){
    stroke=move=null
    game.slicePreview=false
@@ -25,7 +25,7 @@ export function controls(game,sound,enabled){
    pad.style.setProperty('--x','0px');pad.style.setProperty('--y','0px')
    lastPath=null;manualUntil=0;aimFirst=false
  }
- by('assist').onchange=e=>{auto=e.target.checked;lastPath=null;manualUntil=0}
+ by('assist').onchange=()=>{lastPath=null;manualUntil=0}
  const set=(el,str)=>{if(el.textContent!==str)el.textContent=str}
  const begin=(el,e)=>{
    if(!enabled()||e.button!==0)return false
@@ -68,13 +68,25 @@ export function controls(game,sound,enabled){
  }
  for(const el of [hit,cut]){
    el.onpointerdown=e=>{
-     if(stroke||game.phase==='point'||!begin(el,e))return
+     if(stroke||!begin(el,e))return
+     if(game.phase==='point'){
+       if(el===hit)game.space()
+       return
+     }
      if(game.serving){
        if(el===cut||game.serveAt)return
        if(game.phase==='ready'&&game.server===1)stroke={kind:'toss',id:e.pointerId,x:e.clientX,y:e.clientY}
        game.space(); return
      }
-     if(game.phase!=='play'||game.buffer||game.last!==-1)return
+     if(game.phase!=='play'||game.buffer||game.last!==-1||game.time<game.lockUntil)return
+     // The green prompt means “tap now”. A finger can rest on the glass
+     // for 100–200 ms after that tap, well past the contact window.
+     if(game.reachable){
+       game.aim(0,el===cut?-9.2:-8.65)
+       if(el===hit)game.down()
+       game.release(el===cut?'slice':'drive')
+       return
+     }
      stroke={kind:el===cut?'slice':'drive',id:e.pointerId,x:e.clientX,y:e.clientY}
      aim(e)
      if(el===hit)game.down()
@@ -86,6 +98,7 @@ export function controls(game,sound,enabled){
      const type=stroke.kind
      stroke=null
      if(type!=='toss')game.release(type)
+     else if(game.phase==='toss'&&game.tossTime>=.375)game.space()
    }
    el.onlostpointercapture=el.onpointercancel=e=>{
      if(stroke?.id===e.pointerId){stroke=null;game.held=false;game.me.charge=0}
@@ -94,7 +107,7 @@ export function controls(game,sound,enabled){
  }
  function movement(){
    if(move)return [move.dx,move.dz]
-   if(!auto||game.phase!=='play'||game.time<manualUntil)return null
+   if(!by('assist').checked||game.phase!=='play'||game.time<manualUntil)return null
    const p=game.me
    if(lastPath!==game.path){
      lastPath=game.path
@@ -109,29 +122,41 @@ export function controls(game,sound,enabled){
     if(stroke?.kind==='toss'&&!toss)stroke=null
     if(g.last===1)aimFirst=false
     if(!aimFirst&&g.last===-1&&g.phase==='play'&&!stroke){g.aim(0,-8.65);aimFirst=true}
-    const active=g.phase==='play'&&g.last===-1&&!g.buffer
-    const green=toss?serve&&Math.abs(g.tossTime-.6)<.086:active&&g.reachable
+    const active=g.phase==='play'&&g.last===-1&&!g.buffer&&g.time>=g.lockUntil
+    const green=toss?serve&&!g.serveAt&&Math.abs(g.tossTime-.6)<=.085:active&&g.reachable
     const slicing=stroke?.kind==='slice'
+    const auto=by('assist').checked
+    const between=g.phase==='point'&&g.time-g.pointAt>.34&&!g.drill
     g.slicePreview=slicing
     let label='抽击',hint='',status=''
-    if(ready){
+    if(ready&&g.drillDone){
+      label='开始比赛';hint='热身完成，已接回 3 球'
+    }else if(ready){
       label=serve?(g.faults?'二发':'抛球'):'接发'
       hint=serve?'轻点抛球，球到最高点再点一次':'轻点开始接发，等球落地后回击'
     }else if(toss){
-      label=serve?'发球':'接发'
-      hint=serve?(green?'现在点！':'等指针进入绿色区'):'等球落地后回击'
+      const holding=stroke?.kind==='toss'&&g.tossTime>.27
+      label=serve?(holding?'松手发球':'发球'):'接发'
+      hint=!serve?(g.drill?.hits===2?'也可以亮绿时轻点切削':'看脚下的圈，亮绿时轻点抽击'):g.serveAt?'发球中':
+        green||g.tossTime>.685?(holding?'现在松手！':'现在点！'):holding?'亮绿时松手':'等指针进入绿色区'
     }else if(g.phase==='point'){
-      label='下一分';hint='下一分准备中'
+      label=g.drill?(g.drillDone?'完成':'下一球'):!g.winner?'二发':g.matchOver?'看战绩':'下一分'
+      hint=g.drill?(g.drillDone?'热身完成':'准备下一球'):!g.winner?'还有一次发球机会':between?'轻点可跳过等待':''
     }else if(active){
-      hint=green?(stroke?'松手击球！':'轻点击球！'):slicing?'左右滑选角度，亮绿时松手':g.held?'左右选方向，上下调深浅':'按住抽击，滑动瞄准，亮绿松手'
+      const soon=g.lead<.83
+      hint=green?(stroke?'松手击球！':'轻点抽击！'):slicing?'左右滑选角度，亮绿时松手':
+        g.held?'左右选方向，上下调深浅':g.drill||!soon?'等脚下亮绿，再轻点抽击':'按住可蓄力，亮绿松手'
       if(g.held&&g.me.charge>.83&&!green)hint='蓄力过猛，容易出界'
+      if(!green&&g.lead<.025)hint='下次提前一点'
       if(g.held)status=Math.round(100*g.me.charge)+'%'
       if(g.held&&green)label='松手'
-    }else hint=g.buffer?'挥拍中':'等待对手回球'
+    }else hint=g.buffer?'挥拍中':g.drill?'看回球落点':g.last===-1?'收拍中':
+      g.middleReturns===2?'下次提前按住，左右滑选角度':
+      g.middleReturns===4?'对手上网时，试试打向边线':'等待对手回球'
     set(name,label);set(msg,hint);set(by('percent2'),status)
     set(by('mode'),move?'手动跑位':auto?'自动跑位':'手动跑位')
     set(by('chopText'),green&&slicing?'松手':'切削')
-    hit.classList.toggle('muted',!g.serving&&!active||slicing||g.serving&&!ready&&!serve)
+    hit.classList.toggle('muted',!g.serving&&!active&&!between||slicing||g.serving&&!ready&&!serve)
     cut.hidden=g.serving||g.phase==='point'
     cut.classList.toggle('on',slicing)
     by('touch').classList.toggle('green',!!green)

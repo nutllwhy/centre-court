@@ -15,6 +15,7 @@ function state(g){
     s.recoverX=0
     s.recoverZ=-11.65
     s.lastTarget=0
+    s.lastLane=null;s.repeats=0
     s.pattern=0;s.lastCorner=0;s.switches=0;s.cover=0
   }
   return s
@@ -45,6 +46,15 @@ export function planAI({path,first}){
   const leanX=serve?-this.diagonal*clamp(.03+.225*s.serve+.052*hint+noise()*.32,-.38,.47):s.angle*.48+.27*s.cover
   const leanZ=serve?0:s.short*.70
   const attack=this.aiAtNet||short
+  // A repeated lane or an anticipated change of corner invites an earlier
+  // volley. Serves, drop shots and surprise changes reset the pattern.
+  const lane=serve||short?null:first.x
+  const sameLane=lane!=null&&s.lastLane!=null&&abs(lane-s.lastLane)<1.30
+  s.repeats=sameLane?min(s.repeats+1,3):0
+  s.lastLane=lane
+  const anticipated=lane!=null&&abs(lane)>2.46&&s.cover*lane>0?abs(s.cover)*.70:0
+  const pattern=max(s.repeats/3,anticipated)
+  const approach=pattern*(.71+.29*unit((112-this.speed)/28))
   const wrongFoot=abs(first.x-ai.x)>2.5 && (first.x-ai.x)*(ai.vx+leanX*5)<-2.3
   const rushed=serve&&random()<.106
   const read=serve?rand(.153,.237)+(rushed?.120:0):
@@ -57,7 +67,7 @@ export function planAI({path,first}){
   // A player who already followed a short ball in can catch a second
   // drop before it lands. From the baseline a much later pickup is safer.
   const stepIn=short&&ai.z>-7.75&&s.short>.24
-  const ideal=serve?-11.24:stepIn?-1.18:short?max(-6.15,first.z-1.87):attack?-3.38:-11.35
+  const ideal=serve?-11.24:stepIn?-1.18:short?max(-6.15,first.z-1.87):attack?-3.38+1.55*approach:-11.35
   const standOff=.755+noise()*.103
   const errX=noise()*(serve?.31:.31-.14*level+.21*s.fatigue+.262*practice)
   const errZ=noise()*(serve?.22:.17+.09*s.fatigue)
@@ -81,7 +91,7 @@ export function planAI({path,first}){
   const flank=sign(ai.x-best.x)||1
   const standX=best.x+flank*standOff+errX, standZ=best.z-.68+errZ
   this.aiPlan={...best,delay,speed,short,wrongFoot,standX,standZ,leanX,leanZ,
-    splitX:ai.x+leanX,splitZ:ai.z+leanZ,rushed,stepIn}
+    approach,splitX:ai.x+leanX,splitZ:ai.z+leanZ,rushed,stepIn}
   if(serve)s.serve=mix(s.serve,clamp((abs(first.x)-2.01)/1.71,-1,1),.40)
   else{
     s.angle=mix(s.angle,clamp(first.x/3.36,-1,1),.44)
@@ -117,7 +127,7 @@ function reply(g,plan,s,dx,dz){
     pressure<.91&&random()<extended*(.19+.055*g.level)
   const wide=rand(1.05,2.23)+k*1.05
   const depth=rand(8.76,11.12)
-  let tx,tz,pace,spin,kind=volley?'volley':'drive'
+  let tx,tz,pace,spin,kind=volley?'volley':'drive',punch=false
   if(serve){
     // Block a fast serve back into play. A stretched return tends to sit
     // shorter and opens up the other corner for the next shot.
@@ -135,6 +145,16 @@ function reply(g,plan,s,dx,dz){
     tz=rand(7.56,9.71)
     pace=23+4.5*k
     spin=173
+  }else if(volley&&plan.approach>.45&&b.y>1.27&&pressure<.6&&m.z>8.4&&
+      random()<.44+.09*g.level){
+    // Punch an angled volley off a high ball. The smaller margin near the
+    // sideline and the faster swing both increase the risk of an error.
+    punch=true
+    const angle=abs(m.x)>.94?open:(-sign(b.x)||open)
+    tx=angle*rand(3.08,3.69)
+    tz=rand(3.96,5.81)
+    pace=rand(20.8,23.2)
+    spin=69
   }else if(volley){
     const angle=m.z>9.68 && random()<(plan.stepIn?.63:corner?.38:.17+.21*s.fatigue)
     tx=(wrongFoot?-sign(m.vx):open)*rand(2.12,3.49)
@@ -175,7 +195,12 @@ function reply(g,plan,s,dx,dz){
       // A stretched return has a wider spread, so aim further inside.
       const safe=3.49-.53*pressure-.2*s.fatigue
       tx=clamp(tx*1.068,-safe,safe)
-    }else tx*=.81
+    }else{
+      tx*=punch?.92:.81
+      // In practice, give beginners time to find the rhythm before
+      // forcing the first sideline chase.
+      if(!serve&&!volley&&!atNet&&g.rally<6)tx=mix(tx,clamp(m.x,-1.9,1.9),.64)
+    }
     if(!lob&&kind!=='slice')pace*=1+g.level*(g.level<0?.17:.078)
     if(g.level>0)tz=mix(tz,9.7,.11)
     else if(tz>7.9)tz+=.17+.21*s.fatigue+.21*practice
@@ -184,16 +209,17 @@ function reply(g,plan,s,dx,dz){
   s.lastTarget=tx
   // Tired footwork and the quality of the actual impact matter on both
   // targets. Long and wide errors emerge from the same spread as in-balls.
-  const scatter=(serve?.59:.76)-.13*k+(serve?1.05:1.36)*pressure+.72*s.fatigue+.41*practice
+  const scatter=(punch?.43:0)+(serve?.59:.76)-.13*k+(serve?1.05:1.36)*pressure+.72*s.fatigue+.41*practice
   tx+=noise()*scatter*(1-g.level*.235)
   tz+=noise()*scatter*1.32*(1-g.level*.23)
-  const tilt=noise()*(.006+.026*pressure+.013*s.fatigue)*(1-g.level*.30)
+  const tilt=noise()*((punch?.031:.006)+.026*pressure+.013*s.fatigue)*(1-g.level*.30)
   pace*=1-.095*pressure-.033*s.fatigue
   // If the same channel keeps coming back, close on the likely pass.
   // The decision is made *before* the opponent swings. A change down
   // the opposite line can then beat the approach outright.
   const predictable=unit((abs(s.angle)-.54)/.39)
-  const close=.05*abs(s.cover)+.062+.122*k+.19*extended+.11*practice+.42*predictable+.15*s.fatigue+(abs(tx)>2.83?.086:0)+s.short*.37
+  const close=plan.approach*(.34+.04*g.level)+.05*abs(s.cover)+.062+.122*k+.19*extended+
+    .11*practice+.42*predictable+.15*s.fatigue+(abs(tx)>2.83?.086:0)+s.short*.37
   if(g.aiAtNet)g.netStreak++
   g.recover=max(0,g.recover-1)
   if(g.aiAtNet&&(lob||g.netStreak>=3||(pressure>.73&&!plan.short))){
@@ -203,7 +229,7 @@ function reply(g,plan,s,dx,dz){
   // Bisect the two likely angles of the next pass. The closer to net
   // the opponent is, the more the receiver must shade the line.
   s.recoverX=clamp(tx*(g.aiAtNet?.45:.16)+.54*s.angle+s.cover,-2.12,2.12)
-  s.recoverZ=g.aiAtNet?-3.27:-11.68+1.18*s.short
+  s.recoverZ=g.aiAtNet?-3.27+plan.approach*1.4:-11.68+1.18*s.short
   g.launch(-1,kind,b.x,b.y,b.z,tx,tz,pace,spin,rand(-34,34),.151,tilt)
 }
 

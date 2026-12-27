@@ -18,32 +18,59 @@ function noise(x,z){
   const i=(a&255)+((b&255)<<8),j=((a+1)&255)+((b&255)<<8)
   return mix(mix(lattice[i],lattice[j],u),mix(lattice[(i+256)&65535],lattice[(j+256)&65535],u),v)
 }
+// Each noise layer uses the same horizontal lattice coordinates on every
+// scanline. Store them once, then interpolate just two rows at a time.
+function noiseLayer(w,xScale,zScale){
+  const columns=new Uint8Array(w),weights=new Float64Array(w)
+  for(let i=0;i<w;i++){
+    const x=(i/w-.5)*22*xScale,left=Math.floor(x)
+    columns[i]=left;weights[i]=smooth(x-left)
+  }
+  const strip=new Float64Array(257)
+  return (z,out)=>{
+    z*=zScale
+    const b=Math.floor(z),v=smooth(z-b),base=(b&255)<<8,top=(base+256)&65535
+    for(let x=0;x<256;x++)strip[x]=mix(lattice[base+x],lattice[top+x],v)
+    strip[256]=strip[0]
+    for(let i=0;i<w;i++) {
+      const x=columns[i]
+      out[i]=mix(strip[x],strip[x+1],weights[i])
+    }
+  }
+}
 function turf(c,w,h){
   const data=c.createImageData(w,h),pixels=data.data
+  const layers=[[.83,.67],[4.5,6],[25,21],[3.4,.19]].map(([x,z])=>noiseLayer(w,x,z))
+  const rows=layers.map(()=>new Float64Array(w))
+  const [fields,patches,blades,lights]=rows
+  const stripe=Float64Array.from({length:w},(_,i)=>.014*Math.cos(i*.042))
   // Baked multi-scale blade colour, mower direction, compressed clay and foot scuffs
   for(let j=0,n=0;j<h;j++){
     const z=(j/h-.5)*40, az=Math.abs(z),a=az-L-.33
     const band=(Math.floor((z+L)/(2*L/14))&1)
     const cut=band?1.068:.932
     const edge=Math.min(1,(19.9-az)*.44)
+    const baseWear=.28*Math.exp(-a*a*.56)
+    const serviceWear=az<10?.31*Math.exp(-((az-6.1)**2)/1.55):0
+    for(let k=0;k<layers.length;k++)layers[k](z,rows[k])
     for(let i=0;i<w;i++){
       const x=(i/w-.5)*22, ax=Math.abs(x)
       const grain=(random()+random()-1)*35
-      const field=noise(x*.83,z*.67),patch=noise(x*4.5,z*6),blade=noise(x*25,z*21)
+      const field=fields[i],patch=patches[i],blade=blades[i]
       const center=clamp(1.26-ax*.236,.0,1)
       let wear=0
       if(Math.abs(a)<2.35){
         const d=a+field*.31+.063*patch
-        wear=(1.13*center+.22)*Math.exp(-d*d/(.37+center*.19))+.28*Math.exp(-a*a*.56)
+        wear=(1.13*center+.22)*Math.exp(-d*d/(.37+center*.19))+baseWear
       }
-      if(az<10)wear+=.31*Math.exp(-((az-6.1)**2)/1.55)*Math.max(0,1.2-ax*.26)
+      if(az<10)wear+=serviceWear*Math.max(0,1.2-ax*.26)
       if(ax<4.9&&az>1.3&&az<12.3)wear+=.095
       wear=clamp((wear*(.90+.25*patch+.18*field+.27*blade+.46*(random()-.5))-.20)*.95,0,1)
       const sunshade=clamp((x+8.05+.22*z+field*.44)*.36,0,1)*clamp((11-x-.116*z)*.75,0,1)
       const streak=clamp(.37*(x-.38*z+9.6)+.085*field,.5,1)
       let light=(.63+.37*streak)*cut*(.72+.28*sunshade)*(.89+.11*edge)
       light*=1-.09*clamp((ax-5.45)*.64,0,1)
-      light+=.014*Math.cos(i*.042)+.017*noise(x*3.4,z*.19)
+      light+=stripe[i]+.017*lights[i]
       const grainy=grain+field*5+patch*5.2+blade*11
       pixels[n++]=(mix(91,207,wear)+grainy)*light
       pixels[n++]=(mix(151,163,wear)+grainy)*light
@@ -53,11 +80,13 @@ function turf(c,w,h){
   }
   c.putImageData(data,0,0)
   const px=w/22,pz=h/40
+  c.save();c.scale(w/2048,h/3584)
   for(let i=0;i<126000;i++){
-    const x=random()*w,y=random()*h
+    const x=random()*2048,y=random()*3584
     c.fillStyle=random()<.5?'rgba(37,54,18,.19)':'rgba(255,249,158,.22)'
     c.fillRect(x,y,random()*1.4+.7,1+random()*3.1)
   }
+  c.restore()
   c.save();c.translate(w/2,h/2);c.scale(px,pz)
   for(let i=0;i<770;i++){
     c.save()
@@ -88,23 +117,25 @@ function turf(c,w,h){
   chalk(0,-BOX,0,BOX)
   c.restore()
 }
-function sky(scene){
-  const tex=paint(2048,560,(c,w,h)=>{
+function sky(scene,compact){
+  const tex=paint(compact?1536:2048,compact?420:560,(c,w,h)=>{
     const im=c.createImageData(w,h),d=im.data
     const colors=[[0,[40,74,158]],[.135,[91,117,181]],[.236,[169,148,183]],[.315,[247,149,106]],[.39,[255,212,127]],[1,[223,118,89]]]
     for(let y=0,n=0;y<h;y++){
       let t=y/h,i=1
       while(t>colors[i][0])i++
-      let [t0,c0]=colors[i-1],[t1,c1]=colors[i]
+      const [t0,c0]=colors[i-1],[t1,c1]=colors[i]
+      const base=c0.map((v,k)=>mix(v,c1[k],smooth((t-t0)/(t1-t0))))
       for(let x=0;x<w;x++){
         let u=x/w
         const detail=noise(u*29,t*105)*.16+noise(u*67,t*220)*.085+noise(u*180,t*310)*.05
         const cloud=clamp((noise(u*5,t*36+u*2.15)+noise(u*13,t*86+u*3.8)*.42+detail+.04)*1.32,0,1)
-        const glow=Math.hypot((u-.401)*3.65,(t-.308))
+        const glow=Math.sqrt(((u-.401)*3.65)**2+(t-.308)**2)
+        const light=Math.exp(-glow*6.7),disk=103*Math.exp(-glow*43)+210*clamp((.0148-glow)*1210,0,1)
         const rnd=random()*2
         for(let k=0;k<3;k++){
-          const col=mix(c0[k],c1[k],smooth((t-t0)/(t1-t0)))
-          d[n++]=mix(col,[255,192,141][k],cloud*.69)+[92,77,33][k]*Math.exp(-glow*6.7)+103*Math.exp(-glow*43)+210*clamp((.0148-glow)*1210,0,1)+rnd
+          const col=base[k]
+          d[n++]=mix(col,[255,192,141][k],cloud*.69)+[92,77,33][k]*light+disk+rnd
         }
         d[n++]=255
       }
@@ -134,28 +165,33 @@ function sky(scene){
   const glow=new T.Sprite(new T.SpriteMaterial({map:glint,depthTest:false,depthWrite:false,blending:T.AdditiveBlending,transparent:true,fog:false}))
   glow.position.set(-19.01,15.23,-66);glow.scale.set(44,44,1);glow.renderOrder=18;scene.add(glow)
 }
-export function softSpot(color,opacity,w,h){
-  const tex=paint(96,96,c=>{
+let spotTexture
+function spotMaterial(color,opacity){
+  spotTexture??=paint(96,96,c=>{
     const g=c.createRadialGradient(48,48,0,48,48,48)
     g.addColorStop(0,'#fff');g.addColorStop(.42,'#ffffffa0');g.addColorStop(1,'#ffffff00')
     c.fillStyle=g;c.fillRect(0,0,96,96)
   })
-  const obj=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex,color,transparent:true,opacity,depthWrite:false}))
+  return new T.MeshBasicMaterial({map:spotTexture,color,transparent:true,opacity,depthWrite:false})
+}
+export function softSpot(color,opacity,w,h){
+  const obj=new T.Mesh(new T.PlaneGeometry(w,h),spotMaterial(color,opacity))
   obj.rotation.x=-pi/2
   return obj
 }
-export function makeCourt(scene){
-  sky(scene)
-  const floor=new T.Mesh(new T.PlaneGeometry(22,40),new T.MeshLambertMaterial({map:paint(2048,3584,turf)}))
+export function makeCourt(scene,compact=false){
+  sky(scene,compact)
+  const floor=new T.Mesh(new T.PlaneGeometry(22,40),new T.MeshLambertMaterial({map:paint(compact?1280:2048,compact?2048:3584,turf)}))
   floor.rotation.x=-pi/2
   floor.receiveShadow=true;scene.add(floor)
   const batch=[],nos=[],up=V(0,1,0)
   const staff=[],staffParts=[],staffBones=[]
   let activeBone=null
-  function add(geo,color,x,y,z,rot,cast=true){
-    if(rot)geo.applyQuaternion(rot)
-    geo.translate(x,y,z)
-    const g=geo.index?geo.toNonIndexed():geo
+  function add(g,color,x,y,z,rot,cast=true){
+    if(rot)g.applyQuaternion(rot)
+    g.translate(x,y,z)
+    // Preserve the shared vertices and normals of the source primitives.
+    // This matters most for the skinned officials, also drawn in the shadow pass.
     const count=g.getAttribute('position').count
     const colors=new Float32Array(count*3),col=new T.Color(color)
     for(let i=0;i<count;i++)col.toArray(colors,3*i)
@@ -182,14 +218,14 @@ export function makeCourt(scene){
   }
   const forest=0x12392e,green=0x236248,dark=0x121e22, gold=0xcdac65, white=0xfdf9ef, silver=0xcccfc8, blue=0x242947,purple=0x433068
   // Padded net, laced selvedge and double-density mesh at the top
-  const mesh=paint(4096,384,(c,w,h)=>{
-    c.strokeStyle='#142320';c.lineWidth=1.35
+  const mesh=paint(compact?2048:4096,compact?192:384,(c,w,h)=>{
+    c.strokeStyle='#142320';c.lineWidth=compact?.675:1.35
     c.beginPath()
     for(let i=0;i<=305;i++){const x=i*w/305;c.moveTo(x,0);c.lineTo(x,h)}
     for(let i=0;i<=22;i++){const y=i*h/22;c.moveTo(0,y);c.lineTo(w,y)}
     c.stroke()
     c.fillStyle='#17252041';c.fillRect(0,0,w,h)
-    c.fillStyle='#0a16163c';c.fillRect(0,0,w,86)
+    c.fillStyle='#0a16163c';c.fillRect(0,0,w,compact?43:86)
   })
   mesh.anisotropy=2
   function netPart(top,bottom,mat,shadow=false){
@@ -251,9 +287,9 @@ export function makeCourt(scene){
     for(let j=0;j<12;j++)box(x-.075*s,.09+.083*j,0,.063,.008,.019,0xc7b59a)
     box(x-.075*s,.525,0,.026,1.01,.017,dark)
   }
+  const footShadows=[]
   function shade(x,z,w,d){
-    const spot=softSpot(0x14200c,.55,w,d)
-    spot.position.set(x,.009,z);scene.add(spot)
+    footShadows.push(new T.PlaneGeometry(w,d).rotateX(-pi/2).translate(x,.009,z))
   }
   // All eleven officials share one skeleton and one material. Their feet
   // stay on the ground as they track an exchange or lean towards a player.
@@ -438,6 +474,7 @@ export function makeCourt(scene){
       pipe(xx,.88,zz,xx,.935,zz,.036,white)
     }
   }
+  scene.add(new T.Mesh(mergeGeometries(footShadows),spotMaterial(0x14200c,.55)))
   // Back wall score unit, classic gold clock and radar speed
   box(-6.92,1.31,-19.59,4.41,2.04,.19,0x0b211e,0,false)
   const board=paint(880,400,()=>{})

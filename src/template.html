@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#092e23">
 <meta name="description" content="CENTRE COURT · 黄昏草地网球，离线单人 3D 对打">
+<meta property="og:title" content="草地网球 · Centre Court">
+<meta property="og:description" content="黄昏的中央球场，试试你和 AI 能打出多少拍。手机和电脑即开即玩。">
+<meta property="og:image" content="https://nutllwhy.github.io/centre-court/preview.jpg">
+<meta property="og:image:alt" content="草地中央球场上的单打对决">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle r='16' cx='16' cy='16' fill='%23103429'/%3E%3Ccircle r='12' cx='16' cy='16' fill='%23dcfb58'/%3E%3Cpath d='M5 14Q13 19 17 5M15 27Q20 14 27 18' stroke='%23103429' stroke-width='2' fill='none'/%3E%3C/svg%3E">
 <title>Centre Court · 草地网球</title>
 <style>
 *{box-sizing:border-box}html,body{position:relative;width:100%;height:100%;margin:0;overflow:hidden;background:#102f27;color:#fff;font:15px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Arial,sans-serif;font-variant-numeric:tabular-nums;user-select:none;-webkit-user-select:none}
@@ -153,7 +160,7 @@ dt{font-weight:600;color:var(--lime)}dd{margin:0;color:#eef1ee;line-height:1.55}
 @media(max-width:535px){.dialog{padding:17px 19px}.dialog dl{font-size:13px}.dialog dl>div{grid-template-columns:86px 1fr}.dialog #options{gap:9px}.dialog footer button{padding:10px 9px}}
 @media(prefers-reduced-motion:reduce){#banner{animation:none}button{transition:none}}
 
-html:not(.touch) #touch,html:not(.touch) #settings,html:not(.touch) #touchGuide,html.touch #keyGuide{display:none}
+html:not(.touch) #touch,html:not(.touch) #assistLine,html:not(.touch) #touchGuide,html.touch #keyGuide{display:none}
 #modeChoice{display:flex;gap:6px;align-items:center;margin-bottom:12px;font-size:13px}
 #modeChoice span{margin-right:auto;color:#cddfd7}
 #modeChoice button{padding:7px 12px;min-height:36px;background:#071d1866;color:#f8ffee;border-radius:9px}
@@ -205,10 +212,6 @@ body,button,canvas{-webkit-touch-callout:none;-webkit-tap-highlight-color:transp
 #percent2{font:600 13px Arial}
 #touch.green #drive:not(.muted),#touch.green #chop.on{background:#bdff5c;box-shadow:0 0 0 4px #f4ffcf,0 0 32px #c5ff47ba}
 #touch.green #msg{color:var(--lime);font-weight:750;font-size:17px}
-#settings{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px}
-#settings label{display:flex;align-items:center;gap:6px}
-#settings input{accent-color:var(--lime);width:18px;height:18px}
-#settings button{padding:8px 13px;border-radius:9px;background:#fff1;color:white}
 .dialog dl>div{grid-template-columns:72px 1fr}
 @media(max-width:350px){.board{scale:.60}.stats{scale:.62}#drive svg{display:none}#mode{width:84px}#stick{left:0}#guideLine{font-size:12px}}
 @media(max-height:735px){
@@ -231,6 +234,7 @@ body,button,canvas{-webkit-touch-callout:none;-webkit-tap-highlight-color:transp
 #touch button>*{pointer-events:none}
 @media(max-height:500px){#guideLine{text-shadow:0 2px 4px #081911,0 1px 6px #081911}}
 </style>
+<style>/*FEATURES*/</style>
 </head>
 <body>
 <svg aria-hidden="true" style="position:absolute;width:0;height:0"><defs>
@@ -244,10 +248,24 @@ body,button,canvas{-webkit-touch-callout:none;-webkit-tap-highlight-color:transp
 <symbol id="soundOff" viewBox="0 0 24 24"><path d="M11 4 5 9H2v6h3l6 5Zm5 5 6 6m0-6-6 6"/></symbol>
 </defs></svg>
 <canvas style="cursor:crosshair" id="view" aria-label="草地网球"></canvas>
-<div id="wait"><strong>CENTRE COURT</strong><small id="loading">正在准备草地球场…</small></div>
+<div id="wait" role="status"><svg><use href="#crest"/></svg><strong>CENTRE COURT</strong><small id="loading">正在准备草地球场…</small><button id="retry" hidden>重新加载</button></div>
 <div class="overlay">
+  <div id="preMatch" hidden>
+    <button id="practice"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 3 8M3 5v6h6"/><circle cx="13" cy="12" r="3"/></svg>接球热身</button>
+    <button id="quick" aria-pressed="false" title="单局快打，赢一局就获胜。再次点击切回先赢三局。"><svg viewBox="0 0 24 24"><path d="m14 2-10 12h7l-1 8 10-12h-7z"/></svg>单局快打</button>
+  </div>
+  <div id="warmBoard" hidden>
+    <div id="warmCard"><div><svg><use href="#ball"/></svg>接球热身<strong id="warmScore">0 / 3</strong></div><div id="marks"><b></b><b></b><b></b></div></div>
+    <button id="exitDrill"><svg viewBox="0 0 24 24"><path d="M11 5H4v14h7M9 12h11m-5-5 5 5-5 5"/></svg><span>退出热身</span></button>
+  </div>
+  <div id="goal" hidden><svg><use href="#crest"/></svg><span id="goalText"></span></div>
+  <button id="next" hidden><kbd>空格</kbd><span>下一分</span></button>
+  <div id="coach" hidden></div>
+  <div id="incoming" hidden><b class="dir"></b><span></span></div>
+  <div id="serveRing" hidden></div>
+  <div id="resumeHint" hidden>准备继续<i></i></div>
   <div class="board">
-    <div class="scoreRow head"><div><svg><use href="#crest"/></svg>CENTRE COURT</div><span>局</span><span>分</span></div>
+    <div class="scoreRow head"><div><svg><use href="#crest"/></svg><span id="format">CENTRE COURT</span></div><span>局</span><span>分</span></div>
     <div class="scoreRow"><div>玩家<i id="serve0" class="server"><svg><use href="#server"/></svg></i></div><b id="g0">0</b><b id="p0">0</b></div>
     <div class="scoreRow"><div>AI 对手<i id="serve1" class="server" hidden><svg><use href="#server"/></svg></i></div><b id="g1">0</b><b id="p1">0</b></div>
   </div>
@@ -259,7 +277,7 @@ body,button,canvas{-webkit-touch-callout:none;-webkit-tap-highlight-color:transp
     <div><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>移动<svg class="gap"><use href="#mouse"/></svg>瞄准</div>
     <div class="extra"><svg><use href="#left"/></svg>蓄力抽击<svg class="gap"><use href="#right"/></svg>切削放短</div>
   </div>
-  <div id="prompt"><kbd>空格</kbd><b id="how">抛球</b><small id="detail">最高点再按一次击球</small></div>
+  <button id="prompt"><kbd>空格</kbd><b id="how">抛球</b><small id="detail">最高点再按一次击球</small></button>
   <div id="power" hidden><span id="action">蓄力</span><div id="bar"><i id="fill"></i></div><b id="percent"></b></div>
   <div id="banner" role="status" hidden></div>
   <div id="situation" hidden></div>
@@ -285,10 +303,24 @@ body,button,canvas{-webkit-touch-callout:none;-webkit-tap-highlight-color:transp
 <section id="modal" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="heading">
     <header><svg><use href="#crest"/></svg>CENTRE COURT</header>
-    <button id="close" aria-label="关闭">×</button>
-    <h2 id="heading">比赛暂停</h2>
+    <button id="close" aria-label="关闭并继续">×</button>
+    <div class="headingRow"><h2 id="heading">比赛暂停</h2><button id="swap" aria-controls="howTo">操作说明</button></div>
+    <div class="scrollable">
     <section id="guide">
-      <div id="modeChoice" role="group" aria-label="操作方式"><span>操作方式</span><button data-mode="auto">自动</button><button data-mode="touch">触屏</button><button data-mode="keyboard">键鼠</button></div><dl id="keyGuide">
+      <div id="choices">
+        <div id="modeChoice" role="group" aria-label="操作方式"><span>操作方式</span><button data-mode="auto">自动</button><button data-mode="touch">触屏</button><button data-mode="keyboard">键鼠</button></div>
+        <div class="difficulty"><span>对手难度</span><div id="levels" role="group" aria-label="对手难度">
+          <button data-level="-1" aria-pressed="false">轻松</button><button data-level="0" aria-pressed="true">标准</button><button data-level="1" aria-pressed="false">挑战</button>
+        </div></div>
+        <div id="levelNote" role="status" hidden>新难度将在下次发球时生效</div>
+        <div id="options">
+          <label id="assistLine"><input id="assist" type="checkbox" checked>自动跑位</label>
+          <label id="autoline"><input type="checkbox" id="autoReplay" checked>长回合制胜球回放</label>
+          <button id="audioChoice">声音 · 开</button>
+        </div>
+      </div>
+      <div id="howTo" hidden>
+        <dl id="keyGuide">
         <div><dt>空格 × 2</dt><dd>先抛球，接近最高点再按一次。亮绿为 Perfect，浅色为 Good，错过则为 Miss。接发时按一次开始。</dd></div>
         <div><dt>A / D · W / S</dt><dd>左右移动、上网和后退。发球前可以沿底线移动。</dd></div>
         <div><dt>移动鼠标</dt><dd>黄绿圈瞄准落点，白圈预告来球落点。拉开角度，打向对手的空档。</dd></div>
@@ -297,23 +329,38 @@ body,button,canvas{-webkit-touch-callout:none;-webkit-tap-highlight-color:transp
         <div><dt>R · 回放</dt><dd>一分结束后回看最后一拍。空格或 Esc 返回球场。</dd></div>
         <div><dt>Esc · H · M</dt><dd>暂停或继续、查看帮助、开关声音。</dd></div>
       </dl><dl id="touchGuide">
- <div><dt>发球</dt><dd>轻点抛球，在最高点再点同一个按钮。第一次按住时可滑动选落点。</dd></div>
- <div><dt>抽击</dt><dd>对手回球后按住，左右滑选方向，上滑打深、下滑打浅。脚下亮绿时松开，或直接轻点回中路。</dd></div>
+ <div><dt>发球</dt><dd>轻点抛球，最高点再点一次。也可按住滑动选角度，亮绿时松手发球。</dd></div>
+ <div><dt>抽击</dt><dd>亮绿时轻点回中路。提前按住可蓄力，左右滑选方向，上滑打深、下滑打浅，亮绿松手。</dd></div>
  <div><dt>切削</dt><dd>亮绿时轻点放短，或按住左右滑，瞄准后松手。</dd></div>
  <div><dt>跑位</dt><dd>左下角拖动可随时接管，松手后恢复辅助。关闭自动跑位后，完全由你控制脚步。</dd></div>
- </dl><div id="settings"><label><input id="assist" type="checkbox" checked>自动跑位</label><button id="music">声音 · 开</button></div>
-      <p>一发失误可二发，每局换发。40 平后需连赢两分，AD 为占先。先赢 3 局获胜。</p>
-      <div id="options">
-        <div id="levels" role="group" aria-label="对手难度">
-          <button data-level="-1" aria-pressed="false">轻松</button><button data-level="0" aria-pressed="true">标准</button><button data-level="1" aria-pressed="false">挑战</button>
-        </div>
-        <label id="autoline"><input type="checkbox" id="autoReplay" checked>长回合制胜球自动回放</label>
+ </dl>
+        <p>热身接回 3 球即可，不计比分。正式比赛每局换发，双误丢一分。40 平后需连赢两分，AD 为占先。默认先赢 3 局获胜，开球前可点「单局快打」改成一局定胜负，再点一次取消。</p>
       </div>
-      <div id="levelNote" role="status" hidden>新难度将在下次发球时生效</div>
     </section>
     <section id="result" hidden><div id="summary"><small>玩家</small><strong></strong><small>AI</small></div><div id="numbers"></div><span id="longest"></span></section>
+    <div id="social">
+      <span id="personalBest"></span>
+      <button id="share"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 12H3v9h18v-9h-2"/></svg><span id="shareLabel">分享球场</span></button>
+    </div>
+    </div>
     <footer><button id="resume">继续比赛</button><button id="bestPoint" hidden>回看赛点</button><button id="restart">重新开赛</button></footer>
   </div>
 </section>
+<dialog id="invite" aria-labelledby="inviteTitle">
+  <button id="closeInvite" aria-label="关闭分享">×</button>
+  <img id="code" alt="扫码打开草地网球">
+  <div class="inviteText">
+    <h2 id="inviteTitle"></h2>
+    <p id="inviteNote"></p>
+    <button id="qrMode" hidden></button>
+    <div id="shareActions">
+      <button id="copyLink">复制链接</button>
+      <a id="saveCode" download="Centre-Court.png">保存二维码</a>
+      <button id="sendLink" hidden>系统分享</button>
+    </div>
+    <span id="shareStatus" role="status"></span>
+    <input id="manualCopy" aria-label="分享链接" readonly hidden>
+  </div>
+</dialog>
 <script>/*GAME*/</script>
 </body></html>

@@ -56,7 +56,8 @@ try {
   await waitFor('#power.go:not([hidden])')
   await step(8)
   await page.mouse.up()
-  await step(15)
+  // Allow 400 ms from the first green cue to physical contact, plus one frame.
+  await step(17)
   assert.equal(await rally(), 3)
 
   await page.keyboard.press('Escape')

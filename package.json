@@ -1,16 +1,17 @@
 {
   "name": "centre-court",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "A single-file, offline 3D grass-court tennis game with Three.js and Web Audio.",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/match.test.mjs",
+    "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:touch": "node tests/touch.mjs"
   },
   "dependencies": {
+    "qrcode-generator": "2.0.4",
     "three": "0.180.0"
   },
   "devDependencies": {

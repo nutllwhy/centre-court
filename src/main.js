@@ -1,3 +1,5 @@
+import {session} from './session.js'
+import {courtHints,pointNotice} from './hints.js'
 import {bindInput} from './input.js'
 import {controls} from './touch.js'
 import {makeReplay} from './replay.js'
@@ -10,8 +12,11 @@ import {makeSound} from './audio.js'
 const $=id=>document.getElementById(id), view=$('view')
 function init(){
 const sound=makeSound()
+let lost=false,quietAt=0,resuming=0,redraw=false
 let muted=false,modal=false,stage='',lastFrame=0,acc=0,bannerEnd=-1,shake=0
 const renderer=new T.WebGLRenderer({canvas:view,antialias:true,alpha:false,powerPreference:'high-performance'})
+const compact=renderer.capabilities.maxTextureSize<4096||
+  (navigator.deviceMemory>0&&navigator.deviceMemory<=4)
 renderer.setClearColor(0xffdfb2)
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(43.5,1,.1,153)
@@ -21,11 +26,13 @@ const sun=new T.DirectionalLight(0xffcf92,2.86)
 sun.position.set(-28,20,-12);sun.castShadow=true
 Object.assign(sun.shadow.camera,{left:-18,right:18,top:16,bottom:-16,near:2,far:67})
 sun.shadow.camera.updateProjectionMatrix()
-sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.021;sun.shadow.bias=-.0001
+const shadowSize=compact?1024:2048
+sun.shadow.mapSize.set(shadowSize,shadowSize);sun.shadow.normalBias=.021;sun.shadow.bias=-.0001
 scene.add(sun)
 const front=new T.DirectionalLight(0xddebff,.58);front.position.set(2,4,8);scene.add(front)
-const court=makeCourt(scene)
-const stands=makeStands(scene)
+const court=makeCourt(scene,compact)
+const stands=makeStands(scene,compact)
+const hints=courtHints(cam)
 const players=[createPlayer(true),createPlayer(false)]
 for(let i=0;i<2;i++){
  const model=players[i]
@@ -36,18 +43,22 @@ for(let i=0;i<2;i++){
 let w,h,fov,ratio,baseZ=22.36,baseY=5.53,camZ=baseZ,camX=0,camY=baseY,tilt=13.76
 let zoom=0,frameAvg=.016,slowFor=0,fastFor=0,pixelBudget=1,renderAge=0
 function sizePixels(){
-  ratio=Math.min(devicePixelRatio,1.75,Math.max(.76,Math.sqrt(2630000/(w*h))))*pixelBudget
+  const limit=compact?1280000:2630000
+  ratio=Math.min(devicePixelRatio,compact?1.4:1.75,Math.max(.65,Math.sqrt(limit/(w*h))))*pixelBudget
   renderer.setPixelRatio(ratio);renderer.setSize(w,h,false)
 }
 function resize(){
-  w=innerWidth;h=innerHeight
+  const turning=w&&((w>h)!==(innerWidth>innerHeight))
+  w=Math.max(1,innerWidth);h=Math.max(1,innerHeight)
+  if(turning&&lastFrame)interrupt()
   cam.aspect=w/h
   const narrow=clamp((1.42-cam.aspect)/.81,0,1)
   fov=42+5.3*narrow
   cam.fov=fov
   baseZ=22.36+4.46*narrow
   baseY=5.53+2.17*narrow
-  if(!lastFrame){camZ=baseZ;camY=baseY}
+  if(!lastFrame||turning){camZ=baseZ;camY=baseY}
+  redraw=true
   cam.updateProjectionMatrix()
   sizePixels()
 }
@@ -171,7 +182,9 @@ function drawActors(g,frameDt,film=false){
   ball.visible=b.y>0&&Math.abs(b.z)<19.55&&Math.abs(b.x)<10.62
   ball.position.set(b.x,b.y,b.z)
   const dist=cam.position.distanceTo(ball.position)
-  const radius=g.phase==='ready'?.052:film?clamp(.0038*dist,.047,.139):clamp(.00329*dist,.058,.127)
+  // A distant ball needs a visible silhouette on a short landscape screen.
+  const minSize=isTouch?clamp(5.65*Math.tan(cam.fov*Math.PI/360)/h,.00329,.0067):.00329
+  const radius=g.phase==='ready'?.052:film?clamp(.0038*dist,.047,.139):clamp(minSize*dist,.058,isTouch?.202:.127)
   ball.scale.setScalar(radius);ball.rotation.x+=b.wx*dt*.17;ball.rotation.y+=b.wy*dt*.2
   bShadow.position.set(b.x,.013,b.z);bShadow.visible=ball.visible;bShadow.material.opacity=clamp(1-b.y*.122,.44,1)
   let i=0
@@ -299,20 +312,21 @@ function event(name,data){
     if(data==='serve'&&game.last===1)banner('<i>'+grade+'</i><span>'+game.speed+' km/h</span>',.94)
   }
   if(name==='ready'){
+    overlay.classList.toggle('warming',!!game.drill)
+    profile.updateGoal()
+    quietAt=game.time
+    if(!game.drill&&!game.best&&game.total[0]+game.total[1]===0)profile.reset()
     showContact=false
     camX=game.me.x*.52-.59*game.diagonal*(game.server===1?1:0);camZ=baseZ;camY=baseY
     points();court.speed(0);grade='';bannerEnd=-1;impactTime=-1;feedbackAt=-2
     pendingFilm=false;playedThisPoint=false
     const [a,b]=game.points,adv=a>b?0:1
     const atStake=Math.max(a,b)>=3
-    const label=a===b?'平分':game.games[adv]===2?'赛点':game.server===(adv?-1:1)?'局点':'破发点'
+    const label=a===b?'平分':game.games[adv]===game.gamesToWin-1?'赛点':game.server===(adv?-1:1)?'局点':'破发点'
     $('situation').textContent=label+(a===b?'':adv===0?' · 玩家':' · AI')
     $('situation').hidden=!atStake
   }
-  if(name==='grade'){
-    grade=data
-
-  }
+  if(name==='grade')grade=data
   if(name==='miss')banner('<strong>'+data+'</strong>',.62,true)
   if(name==='bounce'){
     if(game.bounces===0)replay.bounce(game.time,data)
@@ -323,21 +337,16 @@ function event(name,data){
   if(name==='point'){
     pointHeat=game.winner?clamp(.47+.07*game.rally+(game.note.includes('本局')?.33:0),.42,1):.111
     points()
-    const outcome=game.winner===1?'你得分':game.winner===-1?'对手得分':'一发失误'
-    const title=game.decidingShot?game.note:outcome
-    const miss=grade==='Miss'&&!game.decidingShot?'<i>Miss</i>':'<strong>'+title+'</strong>'
-    let detail=game.decidingShot||game.note
-    if(game.winner===1&&detail==='二跳未接')detail='对手未接到'
-    if(detail.startsWith('穿越得分'))detail=detail.replace('穿越得分','穿越球')
-    if(game.decidingShot)detail=game.games.join(' – ')+'　'+detail
-    banner(miss+'<span>'+detail+'</span>',game.timer-.055,game.winner!==1)
+    banner(pointNotice(game,isTouch,grade,profile.score()),game.timer-.055,game.winner!==1)
   }
   if(name==='finished')panel('result')
 }
 game=new Match(sound,event,players)
+const profile=session(game)
+profile.updateGoal()
 let isTouch
 const mobile=controls(game,sound,()=>isTouch&&!modal&&!replay.active)
-bindInput(view, useTouch=>{
+bindInput(useTouch=>{
   if(isTouch===useTouch)return
   mobile.clear()
   game.keys.clear()
@@ -350,12 +359,36 @@ bindInput(view, useTouch=>{
   view.setAttribute('aria-label',isTouch?'草地网球，轻点抛球':'草地网球，按空格开球')
   game.touchMove=isTouch?mobile.movement:null
   if(isTouch)mobile.update()
-  if(modal)hud()
+  if(lastFrame)hud()
 })
-$('music').onclick=audioToggle
+$('audioChoice').onclick=audioToggle
+if(profile.muted)audioToggle()
+function setQuick(enabled){
+  if(!game.preMatch)return
+  game.setQuick(enabled)
+  $('quick').setAttribute('aria-pressed',String(enabled))
+  $('format').textContent=enabled?'单局快打':'CENTRE COURT'
+}
+setQuick(new URLSearchParams(location.search).get('quick')==='1')
+$('quick').onclick=()=>setQuick(game.gamesToWin!==1)
+$('practice').onclick=()=>{
+  if(modal||replay.active||game.phase!=='ready')return
+  sound.unlock()
+  replay.clear()
+  game.startDrill()
+}
+$('exitDrill').onclick=()=>{
+  if(!game.drill)return
+  if(game.phase==='ready'&&game.drillDone)game.startDrill()
+  else newMatch()
+}
+for(const el of [$('prompt'),$('next')])el.onclick=()=>{
+  if(!modal&&!replay.active){sound.unlock();game.space()}
+}
 points()
 function hud(){
   const g=game,ready=g.phase==='ready',toss=g.phase==='toss'
+  hints(g,isTouch,w,h,replay.active)
   if(g.time>=bannerEnd)$('banner').hidden=true
   $('prompt').hidden=isTouch||(!ready&&!(toss&&g.server===1))
   $('timing').hidden=!toss||g.server!==1
@@ -363,15 +396,15 @@ function hud(){
     const status=g.phase+g.server+g.faults
     if(stage!==status){
       stage=status
-      $('how').textContent=toss?'击球':g.server===-1?'准备接发':g.faults?'二发抛球':'抛球'
-      $('detail').textContent=g.server===1?'最高点再按一次击球':'对手发球，落地后回击'
+      $('how').textContent=g.drillDone?'开始比赛':toss?'击球':g.server===-1?'准备接发':g.faults?'二发抛球':'抛球'
+      $('detail').textContent=g.drillDone?'热身完成':g.server===1?'最高点再按一次击球':'对手发球，落地后回击'
       $('detail').hidden=toss
     }
   }else stage=''
   if(toss&&g.server===1)$('cursor').style.left=clamp((g.serveAt?g.servePressed:g.tossTime)/.84*100,0,100)+'%'
   const tip=$('power'),windowOpen=!!g.reachable
   const hint=g.phase==='play'&&g.time>=g.lockUntil&&g.last===-1&&!g.buffer&&!g.charging&&g.me.pose&&g.me.pose.tracking<=1.66&&g.me.pose.eta>=.062&&g.me.pose.eta<.49&&g.total[0]+g.total[1]<3
-  tip.hidden=isTouch||(!g.charging&&!g.buffer&&!hint)
+  tip.hidden=isTouch||(g.drill&&!g.charging)||(!g.charging&&!g.buffer&&!hint)
   if(!tip.hidden){
     const p=g.me,visual=footScreen.set(p.x,.01,p.z+.32).project(cam)
     const px=clamp((visual.x+1)*w*.5,81,w-81)
@@ -437,24 +470,47 @@ function renderFilm(dt){
 $('watch').onclick=()=>startFilm()
 $('exitFilm').onclick=endFilm
 
+function displayHelp(open){
+  $('heading').textContent=open?'操作说明':'比赛暂停'
+  $('swap').textContent=open?'比赛设置':'操作说明'
+  $('choices').hidden=open
+  $('howTo').hidden=!open
+  $('social').hidden=open
+  document.querySelector('.scrollable').scrollTop=0
+}
+$('swap').onclick=()=>displayHelp($('howTo').hidden)
+
 function panel(which){
   mobile.clear()
   if(replay.active)endFilm()
   const show=!!which,done=which==='result'
   game.keys.clear();game.held=false;game.me.charge=0
   modal=show;sound.pause(show)
+  overlay.inert=show
   $('modal').hidden=!show
-  if(!show){lastFrame=performance.now();acc=0;document.activeElement?.blur();return}
-  $('heading').textContent=done?game.games[0]>game.games[1]?'赢得比赛':'对手获胜':which==='help'?'操作说明':'比赛暂停'
+  if(!show){
+    resuming=game.phase==='play'?.96:0
+    lastFrame=performance.now();acc=0
+    document.activeElement?.blur()
+    return
+  }
+  // Pausing an unstruck toss must not cost a fault.
+  if(game.phase==='toss'&&!game.serveAt)game.ready()
+  resuming=0
+  $('resumeHint').hidden=true
+  profile.details()
+  displayHelp(which==='help')
+  $('swap').hidden=done
+  if(done)$('heading').textContent=(game.gamesToWin===1?'单局快打 · ':'')+(game.games[0]>game.games[1]?'赢得比赛':'对手获胜')
   $('guide').hidden=done
   $('result').hidden=!done
-  $('resume').textContent=done?'再来一场':which==='help'?'返回球场':'继续比赛'
+  $('resume').textContent=done?'再来一场':game.drill?'继续热身':which==='help'?'返回球场':'继续比赛'
   $('close').hidden=done
   $('restart').hidden=done
-  $('restart').textContent='重新开赛'
+  $('restart').textContent=game.drill?'退出热身':'重新开赛'
   $('bestPoint').hidden=!done||!replay.clip
   $('levelNote').hidden=game.level===game.nextLevel
-  document.querySelector('.dialog').scrollTop=0
+  document.querySelector('.scrollable').scrollTop=0
   if(done){
     $('summary').querySelector('strong').textContent=game.games.join(' – ')
     const totals=[['总得分',...game.total]]
@@ -463,17 +519,22 @@ function panel(which){
     $('numbers').innerHTML=totals.map(([label,you,other])=>'<div><b>'+you+'</b><span>'+label+'</span><b>'+other+'</b></div>').join('')
     $('longest').textContent='最长回合　'+game.best+' 拍'
   }
-  $('resume').focus({preventScroll:true})
+  if(!isTouch)$('resume').focus({preventScroll:true})
 }
 function newMatch(){replay.clear();shownBest=0;game.reset()}
-function resume(){if(game.phase==='finished')newMatch();panel('')}
+function resume(){
+  if(game.phase==='finished')newMatch()
+  if(game.drill&&!game.drillDone&&game.phase==='ready')game.space()
+  panel('')
+}
 function toggle(){if(game.phase==='finished')return;if(modal)resume();else panel('pause')}
 function audioToggle(){
   muted=!muted
+  profile.setMuted(muted)
   sound.setEnabled(!muted)
   $('soundIcon').setAttribute('href',muted?'#soundOff':'#soundOn')
   $('sound').title=muted?'打开声音 (M)':'关闭声音 (M)'
-  $('music').textContent=muted?'声音 · 关':'声音 · 开'
+  $('audioChoice').textContent=muted?'声音 · 关':'声音 · 开'
   $('sound').blur()
 }
 $('bestPoint').onclick=()=>{
@@ -481,23 +542,22 @@ $('bestPoint').onclick=()=>{
   panel('')
   startFilm()
 }
-const levels=Array.from($('levels').children)
-for(const b of levels)b.onclick=()=>{
-  game.selectLevel(+b.dataset.level)
-  for(const opt of levels)opt.setAttribute('aria-pressed',opt===b?'true':'false')
-  $('levelNote').hidden=game.level===game.nextLevel
-}
 $('resume').onclick=resume
 $('close').onclick=resume
 $('pause').onclick=toggle
 $('help').onclick=()=>panel('help')
 $('sound').onclick=audioToggle
 $('restart').onclick=()=>{
+  if(game.drill){newMatch();panel('');return}
   if($('restart').textContent!=='确认重开'){$('restart').textContent='确认重开';return}
   newMatch();panel('')
 }
 window.addEventListener('keydown',e=>{
-  if(e.altKey||e.metaKey||e.ctrlKey)return
+  if($('invite').open){
+    if(e.code==='Escape'){e.preventDefault();$('closeInvite').click()}
+    return
+  }
+  if(lost||e.altKey||e.metaKey||e.ctrlKey)return
   const k=e.code
   if(['Space','KeyW','KeyS','KeyA','KeyD','Escape','KeyM','KeyH','KeyR'].includes(k))e.preventDefault()
   if(e.repeat)return
@@ -513,7 +573,7 @@ window.addEventListener('keydown',e=>{
   if(modal){
     if(k==='Space'){
       const active=document.activeElement
-      if(active?.closest('#options,#modeChoice,#settings')||active===$('bestPoint')||active===$('restart'))active.click()
+      if(active?.closest('#options,#modeChoice,#levels,#swap,#social')||active===$('bestPoint')||active===$('restart'))active.click()
       else resume()
     }
     return
@@ -525,11 +585,41 @@ window.addEventListener('keydown',e=>{
   }
 })
 window.addEventListener('keyup',e=>game.keys.delete(e.code))
-window.addEventListener('blur',()=>{
-  game.keys.clear();game.me.charge=0;game.held=false
+function interrupt(){
+  game.keys.clear()
   if(!modal&&(game.phase==='play'||game.phase==='toss'))panel('pause')
+}
+window.addEventListener('blur',interrupt)
+window.addEventListener('orientationchange',interrupt)
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)interrupt()
+  sound.pause(document.hidden||modal||lost)
+  lastFrame=performance.now()
 })
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&!modal&&game.phase!=='ready'&&game.phase!=='finished')panel('pause')})
+let restoreTimeout
+view.addEventListener('webglcontextlost',e=>{
+  e.preventDefault()
+  lost=true
+  if($('invite').open)$('closeInvite').click()
+  interrupt()
+  sound.pause(true)
+  $('loading').textContent='画面中断，正在恢复球场，比分已保留…'
+  $('wait').hidden=false
+  $('retry').hidden=true
+  clearTimeout(restoreTimeout)
+  restoreTimeout=setTimeout(()=>{
+    if(!lost)return
+    $('loading').textContent='仍在恢复。重新加载会清空本场比分。'
+    $('retry').textContent='重新加载并重新开赛'
+    $('retry').hidden=false
+  },6500)
+})
+view.addEventListener('webglcontextrestored',()=>{
+  clearTimeout(restoreTimeout)
+  lost=false;redraw=true;lastFrame=performance.now();acc=0
+  $('wait').hidden=$('retry').hidden=true
+  if(!document.hidden&&!modal)sound.pause(false)
+})
 view.addEventListener('pointermove',e=>{
   if(isTouch||modal||replay.active)return
   v.set(e.clientX/w*2-1,1-e.clientY/h*2,.5).unproject(cam).sub(cam.position).normalize()
@@ -537,6 +627,7 @@ view.addEventListener('pointermove',e=>{
   let x=cam.position.x+d*v.x,z=cam.position.z+d*v.z
   if(z>0){const k=clamp(z/6,0,1);x=mix(x,cam.position.x+(cam.position.z+9)*v.x/-v.z,k);z=mix(-3.25,-9.55,k)}
   game.aim(x,z)
+  quietAt=game.time
 })
 view.addEventListener('contextmenu',e=>e.preventDefault())
 view.addEventListener('pointerdown',e=>{
@@ -554,6 +645,8 @@ view.addEventListener('mousedown',e=>{
   if(!isTouch&&e.button===2&&game.held&&!modal&&!replay.active)game.release('slice')
 })
 function releaseDrive(e){
+  // On some mobile browsers the user gesture is only active on lift.
+  if(isTouch&&!modal&&e.pointerType==='touch')sound.unlock()
   if(!isTouch&&!modal&&!replay.active&&e.button===0&&game.held)game.release('drive')
 }
 window.addEventListener('pointerup',releaseDrive)
@@ -561,18 +654,31 @@ window.addEventListener('mouseup',releaseDrive)
 view.addEventListener('pointercancel',()=>{if(!isTouch){game.held=false;game.me.charge=0}})
 const frame=now=>{
   const dt=lastFrame?clamp((now-lastFrame)/1000,0,.065):0
+  if(lost||document.hidden){lastFrame=now;requestAnimationFrame(frame);return}
+  if(redraw&&modal){camera(game,0);renderer.render(scene,cam);redraw=false}
   if(!modal){
     if(replay.active&&renderFilm(dt)){
       lastFrame=now;requestAnimationFrame(frame);return
     }
-    performanceBudget(dt)
     const g=game
+    // Drop idle redraws only after several seconds with no input.
+    const idle=g.phase==='ready'&&!g.keys.size&&g.time-quietAt>5&&
+      Math.hypot(g.me.vx,g.me.vz)<.02
+    if(idle&&!redraw&&dt<.031){requestAnimationFrame(frame);return}
+    if(!idle)performanceBudget(dt)
+    redraw=false
+    $('resumeHint').hidden=resuming<=0
+    if(resuming>0){
+      resuming=Math.max(0,resuming-dt)
+      $('resumeHint').firstElementChild.style.transform='scaleX('+resuming/.96+')'
+    }
     // A single match clock drives flight, animation and the release window,
     // including the final metres of the incoming shot. Never skip impact.
-    acc+=dt
+    const slow=g.drill&&g.phase==='play'&&g.last===-1&&g.lead<.55
+    if(resuming<=0)acc+=dt*(slow?.64:1)
     while(acc>=STEP&&!showContact){
       g.tick(STEP);acc-=STEP
-      replay.record(g)
+      if(!g.drill)replay.record(g)
     }
     if(showContact)acc%=STEP
     if(isTouch)mobile.update()
@@ -593,4 +699,9 @@ if(location.hash==='#test')window.__court={game,cam,renderer,scene,players,repla
 frame(performance.now())
 $('wait').hidden=true
 }
-try{init()}catch(err){console.error(err);$('loading').textContent='未能初始化球场，请使用支持 WebGL 2 的浏览器并启用硬件加速。'}
+$('retry').onclick=()=>location.reload()
+try{init()}catch(err){
+  console.error(err)
+  $('loading').textContent='球场加载失败。请用系统浏览器打开，并确认已启用 WebGL 2。'
+  $('retry').hidden=false
+}

@@ -16,8 +16,9 @@ const result = await build({
   legalComments: 'none',
 })
 const js = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')
-const license = await read('node_modules/three/LICENSE')
-const template = await read('src/template.html')
+const license = [await read('node_modules/three/LICENSE'), await read('QRCODE-LICENSE.txt')].join('\n\n')
+const css = await read('src/features.css')
+const template = (await read('src/template.html')).replace('/*FEATURES*/', () => css)
 if (template.split('/*GAME*/').length !== 2) throw new Error('Missing or duplicate game slot')
 const html = template.replace('/*GAME*/', () => '/*\n' + license + '\n*/\n' + js)
 await mkdir(new URL('docs/', root), { recursive: true })

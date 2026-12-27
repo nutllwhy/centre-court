@@ -1,6 +1,6 @@
 // The defaults only choose a control scheme. A narrow desktop window still
 // needs keyboard controls, and a tablet can advertise a trackpad or desktop UA.
-export function bindInput(view, apply) {
+export function bindInput(apply) {
   const coarse = matchMedia('(pointer: coarse)')
   const fine = matchMedia('(pointer: fine)')
   const hover = matchMedia('(hover: hover)')
@@ -35,12 +35,18 @@ export function bindInput(view, apply) {
       update()
     }
   }
-  // Some in-app browsers report only a mouse until the first finger lands.
-  // Detect the tap before the game's mouse handler can begin charging.
-  view.addEventListener('pointerdown', event => {
+  // Switch before a touch on the court can start a mouse swing. On a
+  // button, let the browser resolve the click target first: the controls
+  // move on layout change, and a tap could otherwise miss its own button.
+  function finger() {
+    tapped = true
+    if (preference === 'auto') update()
+  }
+  document.addEventListener('pointerdown', event => {
     if (event.pointerType === 'touch' && !tapped && preference === 'auto') {
-      tapped = true
-      update()
+      if (event.target.closest('button, label, input, a') && !autoTouch()) {
+        document.addEventListener('click', finger, { capture: true, once: true })
+      } else finger()
     }
   }, true)
   for (const query of [coarse, fine, hover]) {

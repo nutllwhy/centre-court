@@ -10,7 +10,7 @@ function paint(w,h,fn) {
 // The 128px cells hold a torso, legs, head, sleeves and hands separately.
 // A card for each part lets shoulders, elbows and hands move independently
 // while the entire gallery shares one material and one draw call.
-function spectatorAtlas() {
+function spectatorAtlas(compact) {
   let seed=115899
   const r=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
   const choose=xs=>xs[Math.floor(r()*xs.length)]
@@ -21,7 +21,9 @@ function spectatorAtlas() {
     '#e7e8dc','#374c66','#414459','#43517f','#25434b','#383641','#464a4a','#40645d','#596c77','#293c47','#827f62',
     '#cb9382','#b3afad','#daca9f','#b68664','#985056','#a0b1cc','#c7ceda','#e5cce4','#f3dcbe','#487b94','#cec191']
   const pants=['#b3a98a','#413d34','#262d3c','#2a363a','#3b373e','#646059','#e3dcc8','#343f54']
-  return paint(2048,2048,c=>{
+  const size=compact?1536:2048
+  return paint(size,size,c=>{
+    c.scale(size/2048,size/2048)
     c.lineCap='round';c.lineJoin='round'
     function oval(x,y,w,h,k,a=0){
       c.beginPath();c.ellipse(x,y,w,h,a,0,Math.PI*2);c.fillStyle=k;c.fill()
@@ -126,7 +128,48 @@ function spectatorAtlas() {
   })
 }
 
-function gallery(group){
+// Pack the long sides in two-metre sections, from the far baseline towards
+// the camera. At render time one contiguous range still costs one draw call.
+// A replay can look the other way, so check the actual camera each frame.
+function bankOrder(positions,stride,vertices,banks){
+  const buckets=[],p=new T.Vector3()
+  for(let i=0,offset=0;offset<positions.length;i++,offset+=stride){
+    let z=positions[offset+2]
+    const bank=banks?banks[i*vertices]:Math.abs(z)>19.795?Math.sign(z):0
+    for(let j=1;j<vertices;j++)z=Math.min(z,positions[offset+j*3+2])
+    const key=Math.floor((32+z)/2)*6+(Math.sign(positions[offset])+1)*2+Math.abs(bank)
+    const section=buckets[key]??={items:[],box:new T.Box3(),bank}
+    section.items.push(i)
+    for(let j=0;j<vertices;j++)section.box.expandByPoint(p.fromArray(positions,offset+j*3))
+  }
+  const order=[],bands=[]
+  for(const section of buckets){
+    if(!section)continue
+    order.push(...section.items)
+    // Include the spectators' leaning heads and fully raised hands.
+    if(vertices===1){
+      section.box.expandByScalar(.86)
+      section.box.max.y+=1.7
+    }
+    bands.push({box:section.box,bank:section.bank,end:order.length})
+  }
+  const frustum=new T.Frustum(),matrix=new T.Matrix4()
+  function drawVisible(renderer,scene,camera,geometry){
+    matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(this.matrixWorld)
+    frustum.setFromProjectionMatrix(matrix)
+    let end=0
+    for(let i=bands.length-1;i>=0;i--){
+      const {box,bank}=bands[i]
+      if(bank*camera.matrixWorld.elements[14]>18.65)continue
+      if(frustum.intersectsBox(box)){end=bands[i].end;break}
+    }
+    if(geometry.isInstancedBufferGeometry)geometry.instanceCount=end
+    else geometry.setDrawRange(0,end*6)
+  }
+  return {order,drawVisible}
+}
+
+function gallery(group,compact){
   const corners=[],uv=[],indexes=[],people=[],traits=[],swatches=[],tints=[]
   function part(id,l,t,r,b){
     const a=corners.length/3
@@ -167,14 +210,17 @@ function gallery(group){
   const uniforms={stadiumTime:clock,watch:eye,applause:cheer,pointOrigin:end}
   function submit(){
     const geo=new T.InstancedBufferGeometry()
+    const {order,drawVisible}=bankOrder(people,4,1)
     geo.setIndex(indexes)
     geo.setAttribute('position',new T.Float32BufferAttribute(corners,3))
     geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
     for(const [key,data,n] of [['seat',people,4],['trait',traits,4],['portrait',swatches,4],['color',tints,3]]){
-      geo.setAttribute(key,new T.InstancedBufferAttribute(new Float32Array(data),n))
+      const sorted=new Float32Array(data.length)
+      for(let i=0;i<order.length;i++)for(let j=0;j<n;j++)sorted[i*n+j]=data[order[i]*n+j]
+      geo.setAttribute(key,new T.InstancedBufferAttribute(sorted,n))
     }
     geo.instanceCount=idx
-    const material=new T.MeshBasicMaterial({vertexColors:true,map:spectatorAtlas(),side:T.DoubleSide,alphaTest:.34,alphaToCoverage:true})
+    const material=new T.MeshBasicMaterial({vertexColors:true,map:spectatorAtlas(compact),side:T.DoubleSide,alphaTest:.34,alphaToCoverage:true})
     material.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,uniforms)
       shader.vertexShader=`
@@ -285,6 +331,7 @@ function gallery(group){
     material.customProgramCacheKey=()=>'tennis-spectators'
     const spectators=new T.Mesh(geo,material)
     spectators.name='Gallery';spectators.frustumCulled=false
+    spectators.onBeforeRender=drawVisible
     group.add(spectators)
   }
   let previous='',start=-100,peak=0,cycle=0,resume=-1
@@ -336,7 +383,7 @@ function clothSigns() {
   })
 }
 
-export function makeStands(scene) {
+export function makeStands(scene,compact=false) {
   let seed=720459;
   const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const pick=arr=>arr[Math.floor(rand()*arr.length)];
@@ -362,18 +409,25 @@ export function makeStands(scene) {
     const pos=[],color=[],uv=[],banks=[],glow=[];
     function quad(a,b,c,d,k,uv0=[0,0,1,1],sh=1,lo=sh) {
       const [r,g,bl]=rgb(k);
-      for(const p of [a,b,d,b,c,d]){const w=(p===a||p===b)?lo:sh;pos.push(...p);banks.push(bank);color.push(r*w,g*w,bl*w)}
+      for(const p of [a,b,c,d]){const w=(p===a||p===b)?lo:sh;pos.push(...p);banks.push(bank);color.push(r*w,g*w,bl*w)}
       if(add){
         const cx=(a[0]+b[0])*.5,cz=(a[2]+b[2])*.5,w=Math.hypot(a[0]-cx,a[2]-cz)
-        for(let i=0;i<6;i++)glow.push(cx,cz,w)
+        for(let i=0;i<4;i++)glow.push(cx,cz,w)
       }
       if(map) {
         const [u,v,U,V]=uv0;
-        uv.push(u,v,U,v,u,V,U,v,U,V,u,V)
+        uv.push(u,v,U,v,U,V,u,V)
       }
     }
-    function submit(){
-      const g=new T.BufferGeometry();
+    function submit(cull=false){
+      const g=new T.BufferGeometry()
+      const banksByDepth=cull?bankOrder(pos,12,4,banks):null
+      const elements=[]
+      for(let i=0;i<pos.length/12;i++){
+        const j=(banksByDepth?banksByDepth.order[i]:i)*4
+        elements.push(j,j+1,j+3,j+1,j+2,j+3)
+      }
+      g.setIndex(elements)
       g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('bank',new T.Int8BufferAttribute(banks,1));
       g.setAttribute('color',new T.Float32BufferAttribute(color,3));
       if(map)g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
@@ -393,11 +447,14 @@ export function makeStands(scene) {
           `)
         }
       }
-      const mesh=new T.Mesh(g,m); group.add(mesh); return mesh
+      const mesh=new T.Mesh(g,m)
+      if(cull)mesh.onBeforeRender=banksByDepth.drawVisible
+      group.add(mesh)
+      return mesh
     }
     return {quad,submit}
   }
-  const arch=batch(), humans=gallery(group), labels=batch(clothSigns(),true,true), lit=batch(null,true), wind=batch();
+  const arch=batch(), humans=gallery(group,compact), labels=batch(clothSigns(),true,true), lit=batch(null,true), wind=batch();
   const halos=batch(paint(256,256,c=>{
     let g=c.createRadialGradient(128,128,0,128,128,128);
     for(const [r,a] of [[0,.88],[.055,.74],[.13,.55],[.29,.24],[.52,.093],[.83,.025],[1,0]])g.addColorStop(r,'rgba(255,227,180,'+a+')');
@@ -634,7 +691,7 @@ export function makeStands(scene) {
       for(let j=0;j<n;j++)seat(p,(j+.5)*arc/n,i===10?6.97:base+i*rise,d,1/d,i===10)
     }
   }
-  arch.submit();labels.submit();lit.submit();halos.submit().renderOrder=2;
+  arch.submit(true);labels.submit();lit.submit();halos.submit().renderOrder=2;
   humans.submit()
   const flags=wind.submit(),clock={value:0}
   flags.material.onBeforeCompile=shader=>{

@@ -33,10 +33,12 @@ export class Match {
     this.keys=new Set()
     this.time=0
     this.nextLevel=0
+    this.gamesToWin=3
     this.reset()
   }
   reset(){
     this.keys.clear()
+    this.drill=null
     this.rivalState=null;this.lastImpact=null;this.pointAt=-2
     this.points=[0,0]; this.games=[0,0]; this.total=[0,0]
     this.best=0; this.fastest=0
@@ -44,8 +46,24 @@ export class Match {
     this.faults=0
     this.ready()
   }
-  get server(){return (this.games[0]+this.games[1])%2===0?1:-1}
-  get diagonal(){return (this.points[0]+this.points[1])%2===0?1:-1}
+  get preMatch(){
+    return !this.drill&&this.phase==='ready'&&!this.faults&&this.total[0]+this.total[1]===0
+  }
+  get matchOver(){return Math.max(...this.games)>=this.gamesToWin}
+  setQuick(enabled){
+    if(this.preMatch)this.gamesToWin=enabled?1:3
+  }
+  // Each feed uses the regular serve, bounce and racket. A legal first
+  // bounce of the return ends the exercise without awarding match points.
+  startDrill(){
+    if(!this.preMatch&&!(this.drillDone&&this.phase==='ready'))return
+    this.drill={hits:0,feeds:0}
+    this.ready()
+    this.space()
+  }
+  get drillDone(){return this.drill?.hits===3}
+  get server(){return this.drill?-1:(this.games[0]+this.games[1])%2===0?1:-1}
+  get diagonal(){return ((this.drill?.feeds??(this.points[0]+this.points[1]))%2===0)?1:-1}
   get serving(){return this.phase==='ready'||this.phase==='toss'}
   get difficulty(){
     const load=Math.min(1,Math.max(0,this.rally-1)/10)
@@ -62,7 +80,7 @@ export class Match {
   }
   ready(){
     this.level=this.nextLevel
-    this.whiffReason=null;this.decidingShot=''
+    this.whiffReason=null;this.decidingShot='';this.serveMistake=''
     this.phase='ready'
     this.me=actor(1);this.ai=actor(-1)
     const s=this.server, diag=this.diagonal
@@ -72,7 +90,7 @@ export class Match {
     this.ai.z=s===-1?-12.31:-11.95
     this.ball={x:0,y:1,z:12,vx:0,vy:0,vz:0,wx:0,wy:0}
     this.tossTime=0; this.rally=0; this.speed=0;this.age=0
-    this.held=false;this.buffer=null;this.me.charge=0;this.last=0
+    this.held=false;this.buffer=null;this.me.charge=0;this.last=0;this.middleReturns=0
     this.aiAtNet=false;this.netStreak=0;this.recover=0;this.aiPlan=null;this.first=null;this.bounces=0
     this.serveAt=0; this.servePressed=0;this.path=null; this.handSide=0; this.serveInFlight=false; this.note=''; this.winner=0
     this.target={x:0,z:-9.6,default:true};this.lockUntil=-1;this.lastImpact=null
@@ -80,7 +98,12 @@ export class Match {
     this.event('ready')
   }
   space(){
+    if(this.phase==='point'){
+      if(this.time-this.pointAt>.34)this.timer=0
+      return
+    }
     if(this.phase==='ready'){
+      if(this.drillDone){this.reset();return}
       this.phase='toss'
       this.tossTime=0;this.tossSide=this.server
       this.tossObj=this.server===1?this.me:this.ai
@@ -94,6 +117,7 @@ export class Match {
     const s=this.server,p=this.tossObj,delta=Math.abs(this.tossTime-.60)
     const perfect=s===1?delta<=.085:Math.random()<.36
     if(s===1&&delta>.225){
+      this.serveMistake=this.tossTime<.375?'early':'late'
       this.event('grade','Miss')
       this.loseServe('发球失误')
       return
@@ -108,6 +132,13 @@ export class Match {
   }
   strikeServe(){
     const s=this.server,p=this.tossObj,perfect=this.serveQuality
+    if(this.drill){
+      const n=this.drill.hits
+      this.phase='play'
+      this.launch(-1,'serve',p.x-.40,2.88,p.z+.48,this.diagonal*[1.53,2.06,1.25][n],
+        5.72,26+n*1.7,152,0,.115)
+      return
+    }
     const spread=perfect?.09:.39
     const x=s===1?this.serveAim[0]+noise()*spread:this.diagonal*(Math.random()<.72?rand(.85,2.45):rand(2.45,3.21))
     const z=s===1?this.serveAim[1]+noise()*spread:rand(5.15,6.12)
@@ -130,6 +161,9 @@ export class Match {
   down(){
     if(this.phase!=='play'||this.held||this.buffer)return
     this.held=true;this.start=this.time
+    // Allow an early thumb drag to aim without forcing full power long
+    // before the arriving ball. The meter and the actual shot share a clock.
+    this.chargeDuration=this.touchMove&&this.last===-1?clamp(this.lead-.055,.88,1.68):.88
   }
   // ETA is a cue, not an impact decision. Estimate the time left until
   // the ball reaches a useful contact point about 74 cm ahead of the hips.
@@ -150,7 +184,14 @@ export class Match {
   get canReturn(){
     return this.phase==='play'&&this.last===-1&&(!this.serveInFlight||this.bounces>0)
   }
-  get releaseCue(){return this.level<0?.346:.295}
+  get baseCue(){return this.level<0?.346:.295}
+  // Allow time for a reaction plus a mouse press/release. The swing still
+  // has to reach the ball at its predicted position on the simulated path.
+  get releaseCue(){
+    if(this.drill)return .41
+    if(this.level>0)return this.touchMove?.355:.295
+    return this.level<0?.44:.4
+  }
   get reachable(){
     // Paint the release window before the instant of physical contact.
     const x=this.me.pose
@@ -160,7 +201,7 @@ export class Match {
   }
   release(type){
     if(type==='drive'&&!this.held)return
-    const power=type==='drive'?unit((this.time-this.start)/.88):0
+    const power=type==='drive'?unit((this.time-this.start)/(this.chargeDuration||.88)):0
     const wasHeld=this.held
     this.held=false;this.me.charge=0
     if(this.phase!=='play'||this.last!==-1||this.buffer||this.time<this.lockUntil)return
@@ -212,12 +253,13 @@ export class Match {
     if(!this.canStrike(1))return
     const {type,power,x:targetX,z:targetZ}=u
     const slice=type==='slice',volley=!this.bounces
+    this.middleReturns=!slice&&Math.abs(targetX)<1.15?this.middleReturns+1:0
     const gap=p.z-b.z
     const hard=unit((power-.68)/.32)
     const stretch=unit((Math.abs(b.x-p.x)-1.08)*1.74)
     const running=unit((norm(p.vx,p.vz)-2.1)/5.3)
     const late=unit((.055-u.eta)/.091)
-    const early=unit((u.eta-(this.releaseCue-.111))/.145)
+    const early=unit((u.eta-(this.baseCue-.111))/.145)
     const low=unit((.47-b.y)/.37)
     const timing=unit(1-.63*late-.50*early-.38*unit(Math.abs(gap-.72)-.16))
     const balance=unit(1-.22*running-.34*stretch-.14*low)
@@ -294,7 +336,7 @@ export class Match {
     this.buffer=null
     const predicted=predict(b)
     this.first=predicted.first;this.path=predicted.path
-    if(side===1)this.planAI(predicted)
+    if(side===1&&!this.drill)this.planAI(predicted)
     this.sound.hit(type,this.speed,x,p.quality,p.power)
     this.event('hit',type)
   }
@@ -378,7 +420,11 @@ export class Match {
     }
     this.pointAt=this.time;this.phase='point';this.winner=side;this.note=reason;this.timer=side===0?1.48:2.02
     this.held=false;this.buffer=null;this.me.charge=0
-    if(side){
+    if(this.drill){
+      this.drill.feeds++
+      if(side===1){this.drill.hits++;this.sound.cheer(true,.45)}
+      this.timer=this.drillDone?.85:1.28
+    }else if(side){
       const i=side===1?0:1
       if(this.rally===1&&side===this.last&&this.serveInFlight&&this.bounces>0){
         this.stats[i].ace++
@@ -421,9 +467,12 @@ export class Match {
       if(Math.abs(b.z)>19){b.z=Math.sign(b.z)*19;b.vz*=-.34}
       this.timer-=dt
       if(this.timer<=0){
-        if(Math.max(...this.games)>=3){
+        if(this.matchOver){
           this.phase='finished'; this.event('finished')
-        }else this.ready()
+        }else{
+          this.ready()
+          if(this.drill&&!this.drillDone)this.space()
+        }
       }
       return
     }
@@ -453,7 +502,7 @@ export class Match {
       return
     }
     this.age+=dt
-    if(this.charging)p.charge=clamp((this.time-this.start)/.88,0,1)
+    if(this.charging)p.charge=clamp((this.time-this.start)/this.chargeDuration,0,1)
     const lastZ=b.z, lastY=b.y
     fly(b,dt)
     if(lastZ*b.z<=0&&lastZ!==b.z&&Math.abs(b.x)<6.45){
@@ -485,13 +534,14 @@ export class Match {
         this.end(-this.last,'出界')
         return
       }
+      if(this.drill&&this.last===1){this.end(1,'回球落界内');return}
     }
     if(Math.abs(b.z)>18.55||Math.abs(b.x)>10.5||this.age>3.5){
       if(!this.bounces&&this.serveInFlight)this.loseServe('发球出界')
       else this.end(this.bounces?this.last:-this.last,this.bounces?'穿越得分':'出界')
       return
     }
-    this.computer(dt)
+    if(!this.drill)this.computer(dt)
     this.tryHit()
   }
 }
